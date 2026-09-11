@@ -1,4 +1,11 @@
 node_modules/
 dist/
 out/
+.next/
+data/
 *.log
+*.tsbuildinfo
+
+# Material de referencia de terceros: PDFs grandes (45 MB) que no son fuente del
+# proyecto. Se conservan en el disco pero fuera del control de versiones.
+res/
