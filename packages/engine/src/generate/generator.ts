@@ -99,19 +99,41 @@ const ERROR_TEXT: Record<ErrorLabel, string> = {
 export function generate(seed: string, config: GenConfig = DEFAULT_CONFIG): Result<Exercise> {
   const family: Family = getFamily(config.family);
   const rng = makeRng(`${seed}|${ENGINE_VERSION}|${config.family}`);
-  const rngProgram = rng.derive('program');
-  const rngDistract = rng.derive('distractors');
-  const rngShuffle = rng.derive('shuffle');
 
   // ── Programa y escena semilla ─────────────────────────────────────────────
   // La familia decide la VÍA de muestreo declarando `programKind`; el generador no
   // sabe qué familias existen. Un programa conjuntista no tiene semilla que
   // propagar: sus celdas libres son datos, no consecuencia (doc 03.4).
-  const sampled = sampleFor(rngProgram, {
+  const sampled = sampleFor(rng.derive('program'), {
     family, targetDifficulty: config.targetDifficulty, maxItems: config.maxItems,
   });
   if (sampled === null) return fail('NO_PROGRAM_FOUND');
-  const program = sampled.program;
+  return generateFrom(sampled.program, config, seed);
+}
+
+/**
+ * Construye y valida un ejercicio A PARTIR DE UN PROGRAMA YA DADO.
+ *
+ * `generate` muestrea un programa y llama aquí; la búsqueda por iluminación
+ * (doc 05.5) trae programas MUTADOS de su archivo y llama aquí también. Separarlo
+ * es lo que permite que el genoma sea el programa y no la seed, que es el requisito
+ * para que mutar signifique algo: mutar una seed produce un ejercicio sin ninguna
+ * relación con el anterior, y eso no es evolución sino sorteo con otro nombre.
+ *
+ * Sobre el principio P4, que esto matiza y conviene decirlo: el ADN reproducible es
+ * el PROGRAMA más esta `seed` (que sólo gobierna distractores y barajado), no la
+ * seed sola. Para los ejercicios muestreados siguen coincidiendo —la seed reproduce
+ * el programa— pero para los que vienen del archivo no, y ambos se guardan en la
+ * base desde la fase 5.
+ */
+export function generateFrom(
+  program: RuleProgram, config: GenConfig, seed: string,
+): Result<Exercise> {
+  const family: Family = getFamily(config.family);
+  const rng = makeRng(`${seed}|${ENGINE_VERSION}|${config.family}`);
+  const rngDistract = rng.derive('distractors');
+  const rngShuffle = rng.derive('shuffle');
+
   // Rasgos que la lógica de ESTE ejercicio determina: no pueden contar como pistas
   // superficiales, porque leerlos es resolverlo (doc 07.5).
   const governed = governedFeatures(program);

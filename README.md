@@ -24,6 +24,7 @@ que la respuesta marcada es correcta y de que ninguna otra lo es.
 | — | Techo y variedad de las matrices: 4 canales biaxiales, 5ª lógica, rejillas conjuntistas | ✅ |
 | — | Hash de contenido de 64 bits con deduplicación real; saneado de la entrada del cliente | ✅ |
 | 9 | Operadores aritméticos (`+`, `−`) y familia `countgrid` | ✅ |
+| 10 | Búsqueda por iluminación (MAP-Elites) en vez de muestreo con rechazo | ✅ |
 | 8+ | MAP-Elites, IRT 2PL, correspondencia más allá del coste mínimo | pendiente |
 
 79 tests en verde: propiedades, gauntlet de generación, arquitectura y renderizado —
@@ -92,7 +93,7 @@ packages/engine     TypeScript puro, CERO dependencias, determinista
   distract/ mutaciones del programa · selección con restricciones
   quality/  matriz de eliminación · anti-pistas · métricas · puntuaciones
   families/ carriles, geometría del tablero y construcción por familia
-  generate/ muestreo de programas · orquestación
+  generate/ muestreo · mutación · iluminación (MAP-Elites) · orquestación
 packages/render     escena -> SVG (única capa con coma flotante)
 ```
 

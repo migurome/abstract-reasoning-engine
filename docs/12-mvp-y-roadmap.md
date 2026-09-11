@@ -252,14 +252,50 @@ llevaba el 18 % de los intentos acusando a la lógica de ser una pista.
 `countgrid` es la familia de banda más estrecha del catálogo (6-8, dos niveles). Se reporta como
 es: su valor está en la variedad de tipo de ejercicio, no en la de dificultad.
 
-### Fase 10+ · Evolución
+### Fase 10 · Búsqueda por iluminación · **hecha**
+
+MAP-Elites sustituye al muestreo con rechazo para sembrar el banco. El doc 10 lo recomendaba desde
+el principio y la medición lo confirmó, pero con dos correcciones que merecen quedar escritas
+porque las dos fueron errores míos de medición, no del algoritmo.
+
+**Lo que costó de verdad no fue el algoritmo.** El diseño decía que «mutación y cruce son
+triviales», y la mutación lo es; llegar a poder mutar no lo era. El generador entraba por la seed,
+así que el genoma de facto era la seed — y una seed no tiene localidad. Hizo falta partir `generate`
+en dos para que el genoma pase a ser el `RuleProgram`, que sí la tiene.
+
+**La primera medición decía que había que abandonarlo.** En `series` daba 52 tipos frente a los 61
+del muestreo con rechazo. La causa: las mutaciones inaplicables consumían presupuesto sin llegar al
+validador. Corregido, sale 70 frente a 61.
+
+**El archivo hay que saber vaciarlo.** Ordenarlo por calidad concentraba los primeros N en unas
+pocas celdas: `series` caía de 13 combinaciones distintas a 7 y su banda de dificultad de 1-10 a
+4-7. Se recorre en abanico, intercalando dificultades.
+
+Resultado a igual presupuesto (600 evaluaciones por familia), contando tipos distintos de ejercicio:
+
+| Familia | Tipos: rechazo → iluminación | Combinación más repetida |
+|---|---|---|
+| `series` | 61 → **70** | 14 % → **4 %** |
+| `grid 3×3` | 62 → **101** | 7 % → **2 %** |
+| `setgrid` | 6 → **10** | 38 % → **30 %** |
+
+En el banco sembrado, `analogy` y `grid 3×3` tienen ahora **quince combinaciones distintas en
+quince ejercicios**, y la siembra completa de las seis familias baja de unos treinta segundos a
+unos diez.
+
+Queda anotado un matiz del principio P4 que esta fase obliga a precisar: el ADN reproducible es el
+**programa más la seed**, no la seed sola, porque un ejercicio del archivo viene de una cadena de
+mutaciones que la seed no reconstruye. Los dos campos se guardan desde la fase 5, así que no hubo
+que cambiar el esquema — sólo dejar de afirmar algo más fuerte de lo que era cierto (doc 05.5).
+
+### Fase 11+ · Evolución
 
 | Fase | Contenido |
 |---|---|
-| 10 | MAP-Elites sustituyendo al muestreo con rechazo; archivo de ítems por descriptores |
 | 11 | IRT 2PL en lote (Python); selección adaptativa por información de Fisher |
 | 12 | GBM de arranque en frío; logit de elección de distractor; diagnóstico por tipo de error |
 | 13 | `missing_middle`, `odd_one_out`, `MARKER_OP`; ítems de dificultad extrema |
+| 14 | Celdas vacías del archivo como diagnóstico del catálogo de reglas (doc 10.3) |
 
 ## 12.3 Alcance exacto del MVP (checklist del enunciado)
 

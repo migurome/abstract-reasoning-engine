@@ -286,6 +286,26 @@ Es la contrapartida necesaria de mover la validación al muestreador. Comprobar 
 barato que construir para tirar, pero deja las puertas sin ejercitar, y una puerta que nunca
 rechaza nada es indistinguible de una rota hasta que alguien la prueba.
 
+## 11.12 Invariantes de la búsqueda por iluminación
+
+```
+I50  mutar conserva el parentesco: cambia una regla, o añade o quita una
+I51  el mismo programa y la misma seed dan el mismo ejercicio
+I52  la iluminación cubre MÁS tipos distintos que el muestreo con rechazo,
+     al mismo presupuesto de evaluaciones
+I53  el archivo no guarda dos veces el mismo ejercicio
+I54  vaciar el archivo en abanico conserva la cobertura
+```
+
+I52 es de otra naturaleza que el resto de este documento: no comprueba una propiedad del motor,
+comprueba que **una decisión de diseño sigue estando justificada**. Sustituir un algoritmo que
+funcionaba sólo se sostiene mientras el nuevo gane, así que si algún día deja de ganar, este test
+debe fallar y decirlo en vez de dejar el código viejo enterrado bajo el nuevo.
+
+I50 es el que da sentido a mutar el programa en vez de la seed. Sin localidad —cambio pequeño en el
+genoma, cambio pequeño en el comportamiento— partir de un buen ejemplar no aporta nada, y la
+iluminación sería un sorteo más caro que el muestreo directo.
+
 ## 11.7 Cobertura objetivo
 
 | Módulo | Cobertura mínima | Tipo dominante |

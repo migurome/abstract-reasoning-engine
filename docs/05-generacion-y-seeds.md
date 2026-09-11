@@ -139,7 +139,7 @@ function generateBatch(baseSeed, config, n) {
 exactamente qué operador está mal parametrizado o qué familia necesita ajuste. Se guarda en
 `generation_runs`.
 
-## 5.4 De búsqueda aleatoria a búsqueda dirigida (fase 2)
+## 5.4 De búsqueda aleatoria a búsqueda dirigida — **implementado**
 
 El muestreo con rechazo es adecuado para el MVP, pero desaprovecha información: descarta los casi
 aciertos. La evolución natural es un **algoritmo evolutivo**, y concretamente **MAP-Elites**
@@ -158,6 +158,54 @@ lo que colapsa con un GA de élite única. Es el encaje más limpio entre proble
 todo el proyecto, y la razón de fondo por la que aquí **no hace falta una red neuronal**: el
 espacio de búsqueda ya es simbólico, discreto y con una función de evaluación exacta y barata.
 
+### Lo que el diseño daba por supuesto y no era gratis
+
+Esta sección decía que «mutación y cruce son triviales». La mutación lo es; llegar a poder mutar
+no lo era. El generador entraba por la seed y salía con un ejercicio, así que **el genoma de facto
+era la seed** — y una seed no tiene localidad: es la entrada de una función de hash, y cambiarle un
+carácter da un ejercicio sin ninguna relación con el anterior. Mutar seeds habría sido sorteo con
+otro nombre, y encima más caro que el muestreo directo, porque paga la mutación además de la
+evaluación.
+
+Hizo falta partir `generate` en dos: muestrear un programa, y construir-y-validar A PARTIR DE UN
+PROGRAMA DADO. Con eso el genoma pasa a ser el `RuleProgram`, que sí tiene localidad, y la
+iluminación se limita a traer programas mutados a la misma puerta de entrada que usa el muestreo.
+
+### El resultado, medido contra lo que sustituye
+
+A igual presupuesto de evaluaciones (600 por familia), contando **tipos distintos de ejercicio**
+—la terna (dificultad, lógicas efectivas, combinación de reglas)—:
+
+| Familia | Tipos: rechazo → iluminación | Combinación más repetida |
+|---|---|---|
+| `series` | 61 → **70** | 14 % → **4 %** |
+| `grid 3×3` | 62 → **101** | 7 % → **2 %** |
+| `setgrid` | 6 → **10** | 38 % → **30 %** |
+
+La segunda columna es el riesgo R9 atacado en el origen: no se trata de topar cuántas veces se
+publica una combinación, sino de encontrar las demás.
+
+Dos cosas que no salieron a la primera y conviene dejar escritas, porque las dos eran errores de
+MEDICIÓN y no del algoritmo:
+
+- **Cobrar las mutaciones inaplicables.** Un `axis` en una familia de un solo eje, o un `values`
+  sobre un operador sin lista, no llegan al validador: cuestan un sorteo, no una evaluación.
+  Cobrárselas hacía perder a la iluminación en `series` (52 celdas frente a 61) por pagar algo que
+  nunca ocurrió.
+- **Vaciar el archivo por calidad.** Quien consume el archivo se queda con los primeros N, y
+  ordenarlos por calidad concentraba esos N en unas pocas celdas: `series` caía de 13 combinaciones
+  a 7 y su banda de dificultad de 1-10 a 4-7. El archivo estaba bien; lo que estaba mal era la forma
+  de vaciarlo. Se recorre en **abanico** —el mejor de cada celda, luego el segundo de cada celda—
+  intercalando dificultades para que cualquier corte deje representados los dos extremos.
+
+### Profundidad del archivo
+
+MAP-Elites clásico guarda **un** ejemplar por celda, porque su objetivo es iluminar el espacio y no
+producir inventario. Aquí el archivo ES el banco, y con uno por celda las familias de espacio
+pequeño se quedaban sin material: `countgrid`, con dos operadores y una banda de dos niveles, daba
+cuatro ejercicios en total. Se conservan los tres mejores de cada celda, distintos por contenido.
+La garantía de cobertura no cambia; el volumen deja de depender del tamaño del mapa.
+
 ## 5.5 Reproducibilidad: qué se guarda y cómo se verifica
 
 Se almacena:
@@ -168,8 +216,20 @@ exercise_id · seed · engine_version · config(JSON canónico) · program(JSON 
 
 Y se materializan (caché) `board`, `options`, `keyIndex`, `derivations`.
 
+### El ADN reproducible es el programa, no la seed
+
+Hasta la fase 10 las dos cosas coincidían: la seed reproducía el programa, y el programa el
+ejercicio. Un ejercicio del archivo viene de una cadena de mutaciones que la seed no reconstruye,
+así que la propiedad pasa a enunciarse sobre lo que de verdad la sostiene:
+
+> `program` + `seed` + `engine_version` reproducen el ejercicio exactamente.
+
+La `seed` sigue haciendo falta porque gobierna los distractores y el barajado. Ambos campos se
+guardan en la base desde la fase 5, así que no hubo que cambiar el esquema — sólo dejar de decir
+una cosa más fuerte de la que era cierta. La invariante I51 lo comprueba.
+
 **Verificación continua**: un job diario toma una muestra aleatoria de ejercicios publicados,
-llama a `generate(seed, config)` y compara `content_hash`. Cualquier discrepancia dispara alerta:
+llama a `generateFrom(program, config, seed)` y compara `content_hash`. Cualquier discrepancia dispara alerta:
 o bien el motor ha perdido el determinismo, o bien un cambio de versión no se declaró. Es barato
 y detecta la clase de fallo más insidiosa del sistema.
 

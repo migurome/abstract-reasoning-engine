@@ -12,7 +12,8 @@
 import 'server-only';
 
 import {
-  DEFAULT_CONFIG, ENGINE_VERSION, generateBatch, type Exercise, type GenConfig,
+  archiveExercises, DEFAULT_CONFIG, ENGINE_VERSION, illuminate,
+  type Exercise, type GenConfig,
 } from '@are/engine';
 import { renderScene } from '@are/render';
 import { cellSizeFor, renderBoardRows, type CellDTO } from './board.js';
@@ -187,6 +188,18 @@ function targetPerFamily(perCell: number): number {
   return perCell * LEVELS.length;
 }
 
+/**
+ * Presupuesto de evaluaciones por familia.
+ *
+ * La iluminación cuenta intentos, no aceptados, así que esta cifra es el coste real
+ * de sembrar el banco. Medido: con 600 evaluaciones por familia se cubren unas 100
+ * celdas del mapa en `grid3x3`, pero tardaría minuto y medio en el primer arranque.
+ * 250 da una cobertura holgada para un banco de práctica —seis familias en unos
+ * diez segundos— muy por debajo de lo que costaba el muestreo con rechazo que
+ * sustituye.
+ */
+const BUDGET_PER_FAMILY = 250;
+
 export function ensureBank(perCell = 3): { created: number; total: number } {
   const d = getDb();
   const before = countExercises(d);
@@ -195,43 +208,45 @@ export function ensureBank(perCell = 3): { created: number; total: number } {
   // primeros ítems de una familia vacía lo agotarían solos.
   const capPerSignature = Math.max(2, Math.ceil(perFamily * MAX_SIGNATURE_SHARE));
 
-  let created = 0;
-
   for (const family of FAMILIES) {
     // Reposición POR FAMILIA. El guardia global anterior (`total >= objetivo·0,6`)
     // se cumplía con el banco viejo, así que al añadir una familia nueva no se
     // sembraba nunca y había que borrar la base a mano.
     if (countExercises(d, family) >= perFamily) continue;
 
-    for (const difficulty of LEVELS) {
-      const config: GenConfig = { ...DEFAULT_CONFIG, family, targetDifficulty: difficulty };
-      const t0 = Date.now();
-      const base = `bank-${family}-d${difficulty}`;
+    const config: GenConfig = { ...DEFAULT_CONFIG, family };
+    const t0 = Date.now();
+    const base = `bank-${family}`;
 
-      // Se genera de más y se elige con el tope: rechazar sin reponer dejaría
-      // huecos justo en los niveles donde una firma domina.
-      const { exercises, stats } = generateBatch(base, perCell * 4, config);
+    // ILUMINACIÓN en vez de muestreo con rechazo (doc 05.5). La diferencia no está
+    // en cuántos ejercicios salen sino en cómo se reparten: a igual presupuesto,
+    // `grid3x3` pasa de 62 a 101 tipos distintos y su combinación de reglas más
+    // repetida baja del 7 % al 2 % del banco. Es el riesgo R9 atacado en el origen.
+    const result = illuminate(base, BUDGET_PER_FAMILY, config);
+    const candidates = archiveExercises(result);
 
-      let saved = 0;
-      for (const e of exercises) {
-        if (saved >= perCell) break;
-        const sig = ruleSignature(e);
-        if (countBySignature(d, family, sig) >= capPerSignature) continue;
-        saveExercise(d, toSaveInput(e));
-        saved += 1;
-        created += 1;
-      }
-
-      saveGenerationRun(d, {
-        baseSeed: base,
-        config,
-        engineVersion: ENGINE_VERSION,
-        nAttempted: stats.attempted,
-        nAccepted: stats.accepted,
-        rejectReasons: stats.rejections,
-        durationMs: Date.now() - t0,
-      });
+    let saved = 0;
+    for (const e of candidates) {
+      if (saved >= perFamily) break;
+      const sig = ruleSignature(e);
+      if (countBySignature(d, family, sig) >= capPerSignature) continue;
+      saveExercise(d, toSaveInput(e));
+      saved += 1;
     }
+
+    saveGenerationRun(d, {
+      baseSeed: base,
+      config,
+      engineVersion: ENGINE_VERSION,
+      nAttempted: result.stats.evaluated,
+      nAccepted: result.stats.accepted,
+      rejectReasons: {
+        celdas: result.stats.cells,
+        porMuestreo: result.stats.fromSampling,
+        porMutacion: result.stats.fromMutation,
+      },
+      durationMs: Date.now() - t0,
+    });
   }
 
   const total = countExercises(d);

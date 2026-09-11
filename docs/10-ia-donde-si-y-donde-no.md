@@ -103,11 +103,11 @@ probablemente el 90 % del valor a coste cero, es determinista y es depurable. La
 justifica si aparecen fallos de similitud que las métricas geométricas no capturan. **Hipótesis a
 validar, no decisión tomada.**
 
-## 10.3 Por qué MAP-Elites es la elección correcta para la fase 2
+## 10.3 Por qué MAP-Elites es la elección correcta — **implementado y medido**
 
 | Propiedad del problema | Consecuencia |
 |---|---|
-| El genotipo (`RuleProgram`) ya es discreto y estructurado | Mutación y cruce son operaciones triviales y siempre producen genotipos válidos |
+| El genotipo (`RuleProgram`) ya es discreto y estructurado | Mutación y cruce son operaciones triviales… *una vez que el generador acepta un programa como entrada*, que no era el caso (doc 05.4) |
 | La evaluación es exacta, determinista y barata (~1 ms) | Se pueden permitir 10⁶ evaluaciones; no hace falta un modelo sustituto |
 | Queremos cobertura, no un óptimo | **Quality-diversity, no optimización clásica** |
 | El espacio tiene muchos óptimos locales aislados | Un GA de élite única colapsa a un solo tipo de ejercicio |
@@ -123,6 +123,22 @@ combinación no es alcanzable con el conjunto de operadores actual, y señala co
 operador nuevo hace falta. El algoritmo de búsqueda se convierte así en una herramienta de
 diagnóstico del propio catálogo de reglas.
 
+### Lo que la medición confirmó, y lo que corrigió
+
+La predicción de este documento se cumplió: a igual presupuesto, la iluminación cubre más tipos
+distintos y reparte mucho mejor. En `grid 3×3` pasa de 62 a 101 tipos y la combinación de reglas
+más repetida baja del 7 % al 2 % del banco.
+
+Pero conviene señalar que la primera medición decía lo contrario en `series` —52 tipos frente a
+61—, y que la causa no estaba en el algoritmo sino **en cómo lo estaba midiendo**: las mutaciones
+inaplicables consumían presupuesto sin llegar al validador. Es un recordatorio de que una
+recomendación de diseño no se valida sola por ser correcta sobre el papel; si la primera medida
+hubiera bastado, la conclusión habría sido abandonar un algoritmo que funciona.
+
+Y una advertencia práctica que este documento no anticipaba: **el archivo hay que saber vaciarlo**.
+Ordenarlo por calidad —lo obvio— concentraba los primeros N en unas pocas celdas y deshacía la
+cobertura recién ganada. Se recorre en abanico (doc 05.4).
+
 ## 10.4 Resumen ejecutivo
 
 | Componente | Tecnología | Fase |
@@ -131,7 +147,7 @@ diagnóstico del propio catálogo de reglas.
 | Escena semilla | CSP sobre dominios finitos | **1** |
 | Dificultad a priori | Fórmula lineal sobre features | **1** |
 | Dificultad online | Elo (≡ Rasch incremental) | **1** |
-| Búsqueda de ítems | Muestreo con rechazo → **MAP-Elites** | 1 → 2 |
+| Búsqueda de ítems | Muestreo con rechazo → **MAP-Elites** | 1 → **hecho** |
 | Dificultad calibrada | IRT 2PL en lote | 2 |
 | Arranque en frío | LightGBM sobre features del ADN | 3 |
 | Elección de distractor | Logit condicional | 3 |
