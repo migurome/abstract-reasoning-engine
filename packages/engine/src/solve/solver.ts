@@ -37,7 +37,22 @@ export interface ChannelExplanation {
 
 export interface OptionExplanation {
   readonly explainable: boolean;
+  /** Coste MDL total: TODOS los canales, constantes incluidas. Es la magnitud
+   *  formalmente correcta para comparar lecturas rivales entre sí. */
   readonly cost: number;
+  /**
+   * Coste de la parte NO CONSTANTE. Es la que mide el esfuerzo real de resolver.
+   *
+   * Un ejercicio tiene ~10 canales y en uno típico sólo varían dos o tres; los
+   * ocho restantes son constantes de coste 1 y aportan un suelo de ~10 idéntico en
+   * todos los ítems. Usar el coste total para estimar la dificultad dejaría la
+   * señal enterrada bajo ese suelo (medido: L_min oscilaba entre 12,6 y 14,1 para
+   * ejercicios de dificultad genuinamente muy distinta).
+   *
+   * Los canales constantes son el FONDO del ejercicio, no la regla que hay que
+   * descubrir: cuentan para comparar hipótesis, no para medir el esfuerzo.
+   */
+  readonly activeCost: number;
   readonly channels: readonly ChannelExplanation[];
   /** Canal que impide explicarla, si no es explicable. */
   readonly blockedBy?: ItemChannel | 'count';
@@ -96,13 +111,17 @@ export function explainOption(
   const tracks = extendTracks(cells, baseTracks, candidate);
   const explanations: ChannelExplanation[] = [];
   let total = 0;
+  let active = 0;
 
   // ── Canal de escena: número de elementos ──────────────────────────────────
   const counts = full.map(sceneCount);
   const countSize = Math.max(...counts) + 3;
   const countExp = cheapestForSeries(counts, countSize);
-  if (countExp === null) return { explainable: false, cost: Infinity, channels: [], blockedBy: 'count' };
+  if (countExp === null) {
+    return { explainable: false, cost: Infinity, activeCost: Infinity, channels: [], blockedBy: 'count' };
+  }
   total += countExp.cost;
+  if (countExp.op.id !== 'CONST') active += countExp.cost;
   explanations.push({
     channel: 'count', opId: countExp.op.id, params: countExp.params,
     cost: countExp.cost, shared: true,
@@ -121,6 +140,7 @@ export function explainOption(
     const shared = sharedExplanation(seriesList, size);
     if (shared !== null) {
       total += shared.cost;
+      if (shared.op.id !== 'CONST') active += shared.cost;
       explanations.push({
         channel: ch, opId: shared.op.id, params: shared.params, cost: shared.cost, shared: true,
       });
@@ -132,17 +152,18 @@ export function explainOption(
     for (const s of seriesList) {
       const exp = cheapestForSeries(s, size);
       if (exp === null) {
-        return { explainable: false, cost: Infinity, channels: [], blockedBy: ch };
+        return { explainable: false, cost: Infinity, activeCost: Infinity, channels: [], blockedBy: ch };
       }
       sum += exp.cost + PER_TRACK_SELECTOR_COST;
     }
     total += sum;
+    active += sum;   // una regla por traza nunca es constante: siempre es trabajo
     explanations.push({
       channel: ch, opId: 'MIXED', params: {}, cost: sum, shared: false,
     });
   }
 
-  return { explainable: true, cost: total, channels: explanations };
+  return { explainable: true, cost: total, activeCost: active, channels: explanations };
 }
 
 export type Verdict = 'UNIQUE' | 'AMBIGUOUS' | 'UNSOLVABLE' | 'KEY_NOT_SIMPLEST';
@@ -153,6 +174,8 @@ export interface SolveReport {
   readonly defensible: readonly number[];
   readonly costs: readonly number[];
   readonly mdlMin: number;
+  /** MDL de la parte no constante de la lectura más simple: el esfuerzo real. */
+  readonly mdlActiveMin: number;
   /** `true` si el seguimiento de elementos entre celdas era ambiguo. */
   readonly perceptuallyAmbiguous: boolean;
   readonly explanations: readonly OptionExplanation[];
@@ -178,7 +201,7 @@ export function solveBoard(
   const finite = costs.filter((c) => Number.isFinite(c));
   if (finite.length === 0) {
     return {
-      verdict: 'UNSOLVABLE', defensible: [], costs, mdlMin: Infinity,
+      verdict: 'UNSOLVABLE', defensible: [], costs, mdlMin: Infinity, mdlActiveMin: Infinity,
       perceptuallyAmbiguous: baseTracks.ambiguous, explanations,
     };
   }
@@ -192,8 +215,11 @@ export function solveBoard(
   else if (defensible[0] !== keyIndex) verdict = 'KEY_NOT_SIMPLEST';
   else verdict = 'UNIQUE';
 
+  const activeOfKey = explanations[keyIndex]?.activeCost;
+
   return {
     verdict, defensible, costs, mdlMin,
+    mdlActiveMin: Number.isFinite(activeOfKey) ? (activeOfKey as number) : mdlMin,
     perceptuallyAmbiguous: baseTracks.ambiguous, explanations,
   };
 }

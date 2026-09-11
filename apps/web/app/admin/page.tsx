@@ -1,0 +1,154 @@
+/**
+ * Cola de revisión humana (doc 12, fase 4).
+ *
+ * Se ordena por calidad ASCENDENTE: lo primero que ve el revisor es lo más
+ * sospechoso. Revisar por orden de llegada desperdiciaría el recurso más caro del
+ * sistema, que es la atención de una persona.
+ */
+
+import { renderScene } from '@are/render';
+import type { Scene } from '@are/engine';
+import { getDb, itemStats, listForReview, reviewsFor } from '@are/persistence';
+import { ensureBank } from '../../lib/bank.js';
+import ReviewButtons from './ReviewButtons.js';
+
+export const dynamic = 'force-dynamic';
+
+const LETTERS = ['A', 'B', 'C', 'D', 'E'];
+
+type StoredOption = { scene: Scene; isKey: boolean; errorLabel: string | null };
+type StoredDerivation = {
+  reasons: { text: string; eliminates: number[] }[];
+  whyNot: { option: number; label: string | null; text: string }[];
+};
+type Binding = { op: string; channel: string; params: Record<string, unknown> };
+
+function paramText(p: Record<string, unknown>): string {
+  const bits: string[] = [];
+  if (typeof p['delta'] === 'number') bits.push(`Δ=${p['delta']}`);
+  if (Array.isArray(p['values'])) bits.push(`[${(p['values'] as number[]).join(',')}]`);
+  if (typeof p['accel'] === 'number') bits.push(`acel=${p['accel']}`);
+  if (typeof p['boundary'] === 'string') bits.push(String(p['boundary']));
+  return bits.join(' ');
+}
+
+export default function AdminPage() {
+  ensureBank();
+  const d = getDb();
+  const items = listForReview(d, 20);
+
+  return (
+    <main className="wrap">
+      <h1>Revisión</h1>
+      <p className="sub">
+        Ordenado por calidad ascendente: lo más sospechoso primero. Un veredicto de ambigüedad,
+        error lógico o defecto visual pone el ítem en cuarentena al instante.
+      </p>
+
+      {items.map((x) => {
+        const cells = x.board as Scene[];
+        const options = x.options as StoredOption[];
+        const der = x.derivation as StoredDerivation;
+        const bindings = (x.program as { bindings: Binding[] }).bindings;
+        const stats = itemStats(d, x.id, options.length);
+        const revs = reviewsFor(d, x.id);
+
+        return (
+          <article className="card" key={x.id}>
+            <div className="row" style={{ justifyContent: 'space-between', marginBottom: 12 }}>
+              <div className="tags">
+                <span className={`t ${x.difficultyPrior >= 8 ? 'hard' : x.difficultyPrior <= 3 ? 'easy' : ''}`}>
+                  dificultad {x.difficultyPrior}/10
+                </span>
+                <span className="t">calidad {x.qualityScore}</span>
+                <span className="t">ambigüedad {x.ambiguityScore}</span>
+                <span className="t">Elo {Math.round(x.elo)} · n={x.eloN}</span>
+                {x.status !== 'published' && <span className="t hard">{x.status}</span>}
+              </div>
+              <span className="mono small">{x.seed}</span>
+            </div>
+
+            <div className="board">
+              {cells.map((c, i) => (
+                <div key={i} dangerouslySetInnerHTML={{ __html: renderScene(c, { size: 92 }) }} />
+              ))}
+            </div>
+
+            <div className="options">
+              {options.map((o, i) => (
+                <div key={i} style={{ position: 'relative' }}>
+                  <div
+                    style={{
+                      border: `2px solid ${o.isKey ? 'var(--ok)' : 'var(--line)'}`,
+                      borderRadius: 10, lineHeight: 0,
+                    }}
+                    dangerouslySetInnerHTML={{ __html: renderScene(o.scene, { size: 84 }) }}
+                  />
+                  <div className="small" style={{ marginTop: 3 }}>
+                    <b>{LETTERS[i]}</b>{' '}
+                    {o.isKey ? <span style={{ color: 'var(--ok)' }}>clave</span> : <span className="mono">{o.errorLabel}</span>}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="grid2" style={{ marginTop: 18 }}>
+              <div>
+                <h3>ADN</h3>
+                <ul className="clean mono" style={{ fontSize: 12 }}>
+                  {bindings.map((b, i) => (
+                    <li key={i}>{b.op}({b.channel}) {paramText(b.params)}</li>
+                  ))}
+                </ul>
+
+                <h3>Derivación</h3>
+                <ul className="clean reasons">
+                  {der.reasons.map((r, i) => (
+                    <li key={i}>
+                      {r.text}{' '}
+                      <em>descarta {r.eliminates.filter((k) => k !== x.keyIndex).map((k) => LETTERS[k]).join(', ') || '—'}</em>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <div>
+                <h3>Métricas</h3>
+                <table className="metrics">
+                  <tbody>
+                    <tr><td>MDL mínimo (lectura más simple)</td><td>{x.mdlMin.toFixed(1)}</td></tr>
+                    <tr><td>MDL del generador</td><td>{x.mdlIntended.toFixed(1)}</td></tr>
+                    <tr><td>Complejidad visual</td><td>{x.visualComplexity.toFixed(1)}</td></tr>
+                    <tr><td>Firma de reglas</td><td className="mono">{x.ruleSignature}</td></tr>
+                    <tr><td>Intentos registrados</td><td>{stats.n}</td></tr>
+                    <tr><td>Aciertos</td><td>{stats.n === 0 ? '—' : `${(stats.pCorrect * 100).toFixed(0)} %`}</td></tr>
+                    <tr>
+                      <td>Discriminación (r con habilidad)</td>
+                      <td style={{ color: stats.n >= 5 && stats.rPbis < 0.1 ? 'var(--bad)' : undefined }}>
+                        {stats.n < 5 ? '—' : stats.rPbis.toFixed(2)}
+                      </td>
+                    </tr>
+                    <tr><td>Reparto de respuestas</td><td className="mono">{stats.optionCounts.join('·')}</td></tr>
+                  </tbody>
+                </table>
+                {stats.n >= 5 && stats.rPbis < 0.1 && (
+                  <p className="small" style={{ color: 'var(--bad)', marginTop: 8 }}>
+                    Discriminación baja: los usuarios fuertes no aciertan más que los débiles. Es la
+                    firma empírica de un ítem con doble solución o con una pista superficial.
+                  </p>
+                )}
+                {revs.length > 0 && (
+                  <p className="small" style={{ marginTop: 8 }}>
+                    Revisiones previas: {revs.map((r) => r.verdict).join(', ')}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <ReviewButtons exerciseId={x.id} />
+          </article>
+        );
+      })}
+    </main>
+  );
+}

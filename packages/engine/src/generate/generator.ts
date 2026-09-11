@@ -75,7 +75,7 @@ const EPSILON_BY_CELLS = (visible: number): number => (visible >= 5 ? 3 : visibl
 
 /** Textos legibles de los errores, para la explicación del ejercicio. */
 const ERROR_TEXT: Record<ErrorLabel, string> = {
-  RULE_OMITTED: 'Aplica una de las lógicas pero se deja otra sin aplicar.',
+  RULE_OMITTED: 'Deja una de las lógicas sin aplicar.',
   RULE_INVERTED: 'Aplica la lógica en sentido contrario.',
   RULE_MAGNITUDE: 'Acierta la lógica pero se equivoca en la magnitud del cambio.',
   PHASE_OFF_BY_ONE: 'Va un paso desfasado respecto a la serie.',
@@ -171,11 +171,20 @@ export function generate(seed: string, config: GenConfig = DEFAULT_CONFIG): Resu
     eliminates: elimination.rows.flatMap((row, i) => (row[j] === true ? [i] : [])),
   }));
 
+  // El texto gana mucho si cita la lógica concreta que el distractor maltrata:
+  // "deja sin aplicar una lógica" es vago; nombrarla convierte el distractor en
+  // feedback aprovechable.
+  const bindingText = (idx: number): string => {
+    const b = program.bindings[idx];
+    if (b === undefined) return '';
+    return ` Lógica afectada: «${getOperator(b.op).describe(b.params, b.channel, b.selector)}»`;
+  };
+
   const whyNot = order.flatMap((o, i) =>
     o.isKey ? [] : [{
       option: i,
       label: o.label,
-      text: o.label === null ? '' : ERROR_TEXT[o.label],
+      text: o.label === null ? '' : ERROR_TEXT[o.label] + (o.bindingIndex >= 0 ? bindingText(o.bindingIndex) : ''),
     }],
   );
 
@@ -187,6 +196,7 @@ export function generate(seed: string, config: GenConfig = DEFAULT_CONFIG): Resu
     explanation: o.isKey
       ? 'Cumple todas las lógicas de la serie.'
       : o.label === null ? '' : ERROR_TEXT[o.label],
+
   }));
 
   const contentHash = hashString(

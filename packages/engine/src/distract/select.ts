@@ -74,6 +74,13 @@ export function selectDistractors(
     const anticue = checkAnticues(options, 0);
     if (!anticue.ok) continue;
 
+    // DIVERSIDAD DE ERRORES (restricción dura, doc 07.3): dos distractores con la
+    // misma etiqueta cuentan como un solo error para el candidato y dan pie a dos
+    // explicaciones idénticas. Reducen las opciones efectivas sin aportar
+    // información de diagnóstico.
+    const labelSet = new Set(combo.map((c) => c.label));
+    if (labelSet.size !== combo.length) continue;
+
     // ── Puntuación ────────────────────────────────────────────────────────
     const plaus = combo.reduce((a, c) => a + c.plausibility, 0);
     const labels = new Set(combo.map((c) => c.label)).size;

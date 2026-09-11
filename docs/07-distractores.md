@@ -77,11 +77,16 @@ seleccionarDistractores(programa, tablero, clave, k=4):
      sujeto a:
        · COBERTURA: ∀ binding j, ∃ c ∈ S que lo viola          [restricción DURA]
        · NO SINGLETON: la clave no es única en ningún canal    [ver 7.5, restricción DURA]
-       · etiquetas distintas dos a dos
+       · ETIQUETAS DISTINTAS dos a dos                               [restriccion DURA]
 
      Con |C| ≈ 30 y k = 4 hay ~27 000 combinaciones: fuerza bruta con poda es instantánea.
      No hace falta nada más sofisticado.
 ```
+
+La restricción de **etiquetas distintas** es dura, no una preferencia: dos distractores con la
+misma etiqueta generan dos explicaciones idénticas, cuentan como un solo error para el candidato
+y reducen las opciones efectivas de cinco a cuatro. Aplicarla costó unos seis puntos de tasa de
+aceptación en dificultad baja, un precio razonable.
 
 La restricción de **cobertura** es la que implementa literalmente la mecánica descrita en el
 manual EPSO: con 3 lógicas y 4 distractores, cada lógica elimina al menos una opción, de modo que

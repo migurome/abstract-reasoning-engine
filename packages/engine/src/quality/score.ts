@@ -100,23 +100,28 @@ export function evaluate(args: {
   const hasExpensiveRule = program.bindings.some((b) => getOperator(b.op).cost(b.params) >= 5);
   const hasConst = program.bindings.some((b) => b.op === 'CONST');
 
-  // El término MDL usa L_min (la lectura MÁS SIMPLE hallada por el solver), NO el
-  // coste del programa del generador. Un ítem construido con tres reglas que admite
-  // una lectura equivalente de una sola regla ES FÁCIL, y sólo L_min lo refleja.
-  // Usar el ADN del generador sobreestimaría la dificultad de forma sistemática:
-  // es el error de calibración más probable en un sistema de este tipo.
-  const mdlTerm = Number.isFinite(solve.mdlMin) ? Math.log2(Math.max(2, solve.mdlMin)) : 3;
+  // Dos decisiones de calibración, ambas aprendidas midiendo y no supuestas:
+  //
+  // 1. Se usa la lectura MÁS SIMPLE hallada por el solver, no el coste del programa
+  //    del generador. Un ítem construido con tres reglas que admite una lectura
+  //    equivalente de una sola regla ES FÁCIL. Usar el ADN sobreestimaría siempre.
+  //
+  // 2. Se usa `mdlActiveMin` (la parte no constante) y no `mdlMin`. Los ~8 canales
+  //    constantes aportan un suelo idéntico en todos los ítems; con el coste total,
+  //    ejercicios de 1 y de 3 reglas daban 12,6 frente a 14,1 y la escala entera se
+  //    comprimía entre 7 y 9, sin un solo ejercicio fácil.
+  const mdlActive = Number.isFinite(solve.mdlActiveMin) ? solve.mdlActiveMin : 4;
 
   const raw =
-    1.6 * effectiveRules +
-    0.9 * mdlTerm +
-    0.7 * varying +
+    1.2 * effectiveRules +
+    0.55 * mdlActive +
+    0.50 * varying +
     (hasExpensiveRule ? 1.2 : 0) +
-    0.8 * Math.min(2, vc / 6) +
-    1.1 * (1 - Math.min(1, meanDist / 14)) -
+    0.60 * Math.min(2, vc / 6) +
+    1.20 * (1 - Math.min(1, meanDist / 14)) -
     (hasConst ? 1.0 : 0);
 
-  const difficulty = Math.max(1, Math.min(10, Math.round(((raw - 2.5) / 8) * 9 + 1)));
+  const difficulty = Math.max(1, Math.min(10, Math.round(raw - 2.5)));
 
   void keyIndex;
   return {

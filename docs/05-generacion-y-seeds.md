@@ -103,6 +103,21 @@ generate(seed, config):
   devolver Exercise { seed, config, program, board, options, keyIndex, q, hash }
 ```
 
+### Condición de periodo para programas de una sola regla
+
+Una restricción que sólo se ve al medir: **con una única regla, su periodo debe ser mayor que el
+número de casillas.** Si no, el tablero repite alguna casilla y el ejercicio se descarta por
+degenerado.
+
+Sobre seis casillas eso descarta de entrada toda una familia de reglas como regla única: una
+alternancia (periodo 2) repite las casillas 1, 3 y 5; un ciclo de tres repite la 1 y la 4; un giro
+de 90 grados tiene periodo 4 y también repite. Sólo sirven las progresiones monótonas y los
+desplazamientos cíclicos cuyo periodo `size / mcd(size, |delta|)` supere el número de casillas.
+
+Comprobarlo **antes** de construir el tablero, reintentando los parámetros en vez de abandonar el
+programa entero, subió la aceptación en dificultad baja del 10 % al 23 %. Detectarlo sin
+reintentar no sirve de nada: el rechazo sólo cambia de nombre.
+
 ### El generador está diseñado para rechazar
 
 Un aspecto contraintuitivo pero importante: **una tasa de rechazo del 70–90 % es señal de salud**,

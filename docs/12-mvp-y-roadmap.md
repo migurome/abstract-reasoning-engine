@@ -105,7 +105,7 @@ Medibles, no opinables:
 
 | Indicador | Objetivo |
 |---|---|
-| Tasa de aceptación del generador | 5–30 % (si es mayor, la validación es laxa; si es menor, el muestreo es malo) |
+| Tasa de aceptación del generador | 20–70 % (banda revisada; ver nota) |
 | Violaciones de invariantes en 10⁶ ítems | **0** |
 | Ítems marcados "ambiguo" por revisor humano | < 3 % de los publicados |
 | Reproducción por seed | 100 % |
@@ -115,3 +115,15 @@ Medibles, no opinables:
 El primero merece atención: **una tasa de aceptación demasiado alta es tan mala señal como una
 demasiado baja.** Si el 90 % de lo generado pasa la validación, es casi seguro que alguna puerta
 no está haciendo su trabajo.
+
+La banda se fijó primero en 5–30 % y se corrigió al medir. Con un muestreador ingenuo, que sortea
+parámetros y confía en que cuelen, una aceptación baja es lo normal. Al construir la escena
+semilla resolviendo las precondiciones y al comprobar la condición de periodo antes de montar el
+tablero, la aceptación sube al 56 % **sin relajar ninguna puerta**: los rechazos que quedan son
+fallos de validación reales (`UNSOLVABLE`, `RULE_FAILED`), no ruido de muestreo.
+
+Es un matiz que importa: una banda calibrada para un generador tonto habría acabado premiando al
+generador tonto. El indicador de que las puertas funcionan no es la tasa en sí, sino que el
+gauntlet no encuentre violaciones de invariantes entre los ítems aceptados.
+
+Medición actual por nivel: d=2 → 23 %, d=4 → 37 %, d=6 → 51 %, d=8 → 42 %, d=10 → 59 %.

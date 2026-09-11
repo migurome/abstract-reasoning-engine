@@ -48,6 +48,37 @@ interface ChannelSpec {
   sample(rng: Rng, nCells: number, layout: Layout): { op: OperatorId; params: Params; seedValue: number } | null;
 }
 
+function gcd(a: number, b: number): number {
+  return b === 0 ? Math.abs(a) : gcd(b, a % b);
+}
+
+/**
+ * Periodo de una regla: cada cuántos pasos vuelve a repetirse un valor.
+ *
+ * Importa porque con UNA sola regla el periodo no puede ser menor o igual que el
+ * número de casillas, o el tablero repite casillas y es degenerado. Con seis
+ * casillas: una alternancia repite la 1, la 3 y la 5; un ciclo de tres repite la 1
+ * y la 4; un giro de 90 grados tiene periodo 4 y repite también.
+ *
+ * Comprobarlo por anticipado evitó que dos de cada tres seeds de dificultad baja
+ * se descartasen por `DEGENERATE_BOARD`.
+ */
+function periodOf(op: OperatorId, params: Params, size: number): number {
+  if (op === 'ALTERNATE') return 2;
+  if (op === 'CYCLE') {
+    const v = params['values'];
+    return Array.isArray(v) ? v.length : 3;
+  }
+  if (op === 'PROGRESSION') {
+    const delta = typeof params['delta'] === 'number' ? params['delta'] : 1;
+    if (delta === 0) return 1;
+    // Con saturación o fallo la serie es monótona: nunca se repite un valor.
+    if (params['boundary'] !== 'wrap') return Infinity;
+    return size / gcd(size, Math.abs(delta));
+  }
+  return Infinity;
+}
+
 /** Valor inicial que permite `steps` pasos de `delta` sin salirse del retículo. */
 function startForProgression(rng: Rng, size: number, delta: number, steps: number): number | null {
   const span = Math.abs(delta) * steps;
@@ -122,11 +153,33 @@ const CHANNELS: readonly ChannelSpec[] = [
   },
 ];
 
-/** Número de reglas según la dificultad objetivo. */
+/**
+ * Número de reglas según la dificultad objetivo.
+ *
+ * Es la palanca más fuerte sobre la dificultad, así que conviene que sea nítida:
+ * con rangos solapados, medir la correlación entre objetivo y dificultad real daba
+ * apenas r = 0,62 y ningún ejercicio por debajo de 5.
+ */
 function ruleCountFor(difficulty: number, rng: Rng): number {
-  if (difficulty <= 3) return rng.chance(3, 4) ? 1 : 2;
-  if (difficulty <= 6) return rng.chance(3, 4) ? 2 : 3;
-  return rng.chance(1, 3) ? 2 : 3;
+  if (difficulty <= 2) return 1;
+  if (difficulty <= 4) return rng.chance(3, 4) ? 1 : 2;
+  if (difficulty <= 6) return 2;
+  if (difficulty <= 8) return rng.chance(1, 2) ? 2 : 3;
+  return 3;
+}
+
+/**
+ * ¿Se usa un operador acelerado en este ejercicio?
+ *
+ * `ACCEL_PROG` es el operador con más poder discriminativo del catálogo (el patrón
+ * "+1, +2, +3" del material EPSO): quien va con prisa lo lee como progresión lineal.
+ * Estaba implementado y en el catálogo, pero el muestreador no lo emitía nunca, así
+ * que el término "regla cara" de la fórmula de dificultad jamás se activaba y el
+ * tramo alto de la escala era inalcanzable.
+ */
+function wantsAccel(difficulty: number, rng: Rng): boolean {
+  if (difficulty <= 5) return false;
+  return rng.chance(difficulty - 5, 6);
 }
 
 export interface SampledProgram {
@@ -174,12 +227,42 @@ export function sampleProgram(rng: Rng, cfg: SampleConfig): SampledProgram | nul
   const bindings: Binding[] = [];
   const seedValues = new Map<ItemChannel, number>();
 
+  let accelBudget = wantsAccel(cfg.targetDifficulty, rng) ? 1 : 0;
+  const soleRule = chosen.length === 1;
+
   for (const spec of chosen) {
-    const s = spec.sample(rng, cfg.nCells, layout);
+    // Se reintenta el muestreo de parámetros en lugar de abandonar el programa
+    // entero: la restricción de periodo descarta parámetros concretos, no la
+    // combinación de canales. Sin el reintento, el rechazo sólo cambia de nombre
+    // (se medió: DEGENERATE_BOARD pasaba a NO_PROGRAM_FOUND con la misma tasa).
+    let s: { op: OperatorId; params: Params; seedValue: number } | null = null;
+    for (let attempt = 0; attempt < 12; attempt++) {
+      const cand = spec.sample(rng, cfg.nCells, layout);
+      if (cand === null) continue;
+      if (soleRule && spec.channel !== 'count') {
+        const size = channelSize(spec.channel, layout);
+        if (periodOf(cand.op, cand.params, size) <= cfg.nCells) continue;
+      }
+      s = cand;
+      break;
+    }
     if (s === null) return null;
-    bindings.push({
-      op: s.op, channel: spec.channel, selector: { kind: 'all' }, axis: 'seq', params: s.params,
-    });
+
+    // Sólo los canales cíclicos admiten aceleración sin desbordar: en `size` o
+    // `sides` una progresión acelerada agota el retículo en dos pasos.
+    const cyclic = spec.channel === 'slot' || spec.channel === 'rot';
+    if (accelBudget > 0 && cyclic && s.op === 'PROGRESSION') {
+      const delta0 = typeof s.params['delta'] === 'number' ? s.params['delta'] : 1;
+      bindings.push({
+        op: 'ACCEL_PROG', channel: spec.channel, selector: { kind: 'all' }, axis: 'seq',
+        params: { delta0, accel: rng.chance() ? 1 : -1, boundary: 'wrap' },
+      });
+      accelBudget -= 1;
+    } else {
+      bindings.push({
+        op: s.op, channel: spec.channel, selector: { kind: 'all' }, axis: 'seq', params: s.params,
+      });
+    }
     if (spec.channel !== 'count') seedValues.set(spec.channel, s.seedValue);
   }
 

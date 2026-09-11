@@ -1,0 +1,8 @@
+{
+  "name": "@are/persistence",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "./src/db.ts",
+  "exports": { ".": "./src/db.ts" },
+  "dependencies": { "@are/engine": "*" }
+}

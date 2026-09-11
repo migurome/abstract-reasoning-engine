@@ -15,28 +15,41 @@ que la respuesta marcada es correcta y de que ninguna otra lo es.
 | 1 | Lenguaje de reglas: 6 operadores, ~25 reglas concretas | ✅ |
 | 2 | Generador, solver, 5 puertas de validación, distractores, calidad | ✅ |
 | 3 | Renderizador SVG | ✅ |
-| 4 | Aplicación web (Next.js): práctica, admin, laboratorio | pendiente |
-| 5 | Persistencia (Postgres + Prisma), intentos, Elo | pendiente |
+| 4 | Aplicación web (Next.js): práctica, revisión, laboratorio | ✅ |
+| 5 | Persistencia (SQLite), intentos con contexto, Elo adaptativo | ✅ |
 | 6+ | Familias `grid`/`analogy`, MAP-Elites, IRT 2PL, ML | pendiente |
 
 54 tests en verde: propiedades, gauntlet de generación y renderizado.
+Correlación entre dificultad objetivo y dificultad estimada: **r = 0,87**.
 
 ## Uso
 
 ```bash
 npm install
-npm test                                  # suite del motor (54 tests)
-npx vitest run scripts/demo.test.ts       # genera out/demo.html
-npx vitest run scripts/inspect.test.ts    # vuelca ejercicios en texto
-npm run typecheck
+npm run dev                # aplicación web en http://localhost:3000
+npm test                   # suite del motor (54 tests)
+npm run build              # build de producción
+
+npx vitest run scripts/demo.test.ts      # genera out/demo.html (banco estático)
+npx vitest run scripts/inspect.test.ts   # vuelca ejercicios en texto
+npx vitest run scripts/calib.test.ts     # mide el control de la dificultad
 ```
 
-Abre `out/demo.html` en el navegador: es a la vez interfaz de práctica y ficha de
-revisión (ADN, derivación, métricas, penalizaciones y marcado).
+La aplicación tiene tres vistas:
+
+| Ruta | Qué hace |
+|---|---|
+| `/practice` | Resolver, con cronómetro y explicación al responder. Los ejercicios se sirven por proximidad de Elo. |
+| `/admin` | Cola de revisión ordenada por calidad ascendente: lo más sospechoso primero. ADN, derivación, estadísticos de ítem y veredicto humano. |
+| `/studio` | Laboratorio: fija una seed y ve el ejercicio, su validación completa y, si se rechaza, el motivo. **Genera en el navegador**, con el mismo motor que el servidor. |
+
+La base de datos se crea sola en `data/are.db` y el banco se siembra en el primer arranque.
 
 ## Arquitectura
 
 ```
+apps/web            Next.js 15: /practice, /admin, /studio y rutas de API
+packages/persistence  node:sqlite, SQL explícito, sin ORM
 packages/engine     TypeScript puro, CERO dependencias, determinista
   core/     rng · lattices · scene · canonical · channels · matching
   rules/    operadores (apply / infer / holds / step / perturb / cost / describe)

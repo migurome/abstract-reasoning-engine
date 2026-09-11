@@ -27,7 +27,7 @@ interface ValidationReport {
     G5_uniqueHypothesis: GateResult;  // ninguna hipótesis alternativa predice otra opción
   };
   alternatives: Hypothesis[];         // hipótesis consistentes halladas (para auditoría)
-  mdl: { intended: number; minimal: number };
+  mdl: { intended: number; minimal: number; minimalActive: number };
 }
 ```
 
@@ -130,6 +130,29 @@ predice otra opción. Es decir: el ejercicio tiene una respuesta "correcta" dist
 habíamos marcado, y un candidato inteligente la elegiría. Detectar esto es precisamente para lo
 que existe G5. Se registra como incidente y se estudia el patrón: suele revelar un operador cuyo
 coste MDL está mal calibrado.
+
+### MDL total frente a MDL activo
+
+El solver devuelve **dos** longitudes de descripción, y confundirlas arruina la calibración de la
+dificultad:
+
+| Magnitud | Qué incluye | Para qué sirve |
+|---|---|---|
+| `mdl` | Todos los canales, constantes incluidas | Comparar lecturas rivales entre sí (puerta G5) |
+| `mdlActive` | Sólo los canales que **no** son constantes | Medir el esfuerzo real de resolver |
+
+El motivo es cuantitativo. Un ejercicio tiene unos diez canales y en uno típico varían dos o tres;
+los siete u ocho restantes se explican con `CONST` a coste 1 y aportan un suelo prácticamente
+idéntico en todos los ítems. Medido sobre 400 ejercicios, el MDL total oscilaba entre 11,8 y 16,4
+para ítems de dificultad genuinamente muy distinta: la señal quedaba enterrada bajo el suelo, la
+escala se comprimía entre 7 y 9 y **no se generaba un solo ejercicio fácil**.
+
+Con `mdlActive` en la fórmula de dificultad, la correlación entre dificultad objetivo y dificultad
+medida pasó de **r = 0,62 a r = 0,87** y la escala volvió a cubrir de 1 a 10.
+
+Conceptualmente: los canales constantes son el **fondo** del ejercicio, no la regla que hay que
+descubrir. Cuentan para decidir qué lectura es más simple; no cuentan para medir cuánto cuesta
+encontrarla.
 
 ## 6.3 Presupuesto de búsqueda por familia
 

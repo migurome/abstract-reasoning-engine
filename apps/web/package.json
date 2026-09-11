@@ -1,0 +1,14 @@
+{
+  "name": "@are/web",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": { "dev": "next dev", "build": "next build", "start": "next start" },
+  "dependencies": {
+    "@are/engine": "*",
+    "@are/render": "*",
+    "@are/persistence": "*",
+    "next": "^15.5.25",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0"
+  }
+}

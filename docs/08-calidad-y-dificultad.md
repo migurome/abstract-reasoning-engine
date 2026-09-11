@@ -61,23 +61,39 @@ las reglas sean impecables. Es una fuente real de ambigüedad que rara vez se mo
 ### Fase A · A priori estructural (desde el día 1, sin usuarios)
 
 ```
-d_struct =  1.6 · nº_lógicas_efectivas         (las que eliminan ≥1 opción)
-         +  0.9 · log₂(L_min)                  (MDL de la explicación MÁS SIMPLE)
-         +  0.7 · nº_canales_con_variación
-         +  1.2 · [existe una lógica de coste ≥ 5]   (ACCEL, SECOND_ORDER, MARKER_OP)
-         +  0.8 · complejidad_visual_normalizada
-         +  1.1 · (1 − distancia_media_distractores) (distractores próximos → más difícil)
-         +  0.6 · [la incógnita es interior]    (familia missing_middle)
-         −  1.0 · [alguna lógica es CONST]      (las constantes orientan)
+d_struct =  1.20 · nº_lógicas_efectivas       (las que eliminan al menos una opción)
+         +  0.55 · L_activo                   (MDL NO CONSTANTE de la lectura más simple)
+         +  0.50 · nº_canales_con_variación
+         +  1.20 · [existe una lógica de coste ≥ 5]   (ACCEL, SECOND_ORDER, MARKER_OP)
+         +  0.60 · complejidad_visual_normalizada
+         +  1.20 · (1 − distancia_media_distractores) (distractores próximos → más difícil)
+         +  0.60 · [la incógnita es interior]  (familia missing_middle)
+         −  1.00 · [alguna lógica es CONST]    (las constantes orientan)
+
+difficulty = recortar(redondear(d_struct − 2.5), 1, 10)
 ```
 
-normalizado a 0–10 con una sigmoide calibrada.
+**Dos detalles de calibración, ambos aprendidos midiendo y no supuestos:**
 
-**Detalle crucial:** el término MDL usa `L_min`, la longitud de la explicación **más simple
-hallada por el solver**, no `L(programa del generador)`. Un ítem generado con 3 reglas que admite
-una lectura equivalente de 1 regla **es fácil**, y sólo `L_min` lo refleja. Usar el ADN del
-generador sobreestimaría sistemáticamente la dificultad. Es el error de calibración más probable
-en un sistema de este tipo, y esta línea lo evita.
+1. El término MDL usa la explicación **más simple hallada por el solver**, no
+   `L(programa del generador)`. Un ítem generado con 3 reglas que admite una lectura
+   equivalente de 1 regla **es fácil**. Usar el ADN sobreestimaría siempre la dificultad;
+   es el error de calibración más probable en un sistema de este tipo.
+2. Usa `L_activo` (los canales **no** constantes) y no el MDL total. Los ocho canales
+   constantes aportan un suelo idéntico en todos los ítems; con el total, la escala se
+   comprimía entre 7 y 9 y no se generaba **ni un solo ejercicio fácil** (doc 06.2).
+
+Efecto medido sobre 400 ejercicios: la correlación entre dificultad objetivo y dificultad
+estimada pasó de **r = 0,62 a r = 0,87**, y el histograma pasó de ocupar sólo los niveles
+5–10 a cubrir de 1 a 10.
+
+| Objetivo | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Medida (media) | 1,3 | 1,3 | 2,4 | 2,4 | 4,1 | 4,4 | 6,1 | 7,0 | 8,2 | 8,7 |
+
+El tramo alto queda algo por debajo del objetivo: con seis operadores el motor todavía no
+alcanza el 10 de forma fiable. Se corrige ampliando el catálogo (fase 6), no retocando la
+fórmula, que es lo que haría un ajuste cosmético.
 
 ### Fase B · Elo online (desde el primer usuario)
 

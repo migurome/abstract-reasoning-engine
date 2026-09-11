@@ -2,16 +2,28 @@
   "name": "abstract-reasoning-engine",
   "private": true,
   "version": "0.1.0",
-  "workspaces": ["packages/*"],
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
   "scripts": {
     "test": "vitest run --root packages/engine",
     "test:watch": "vitest --root packages/engine",
     "typecheck": "tsc -p packages/engine --noEmit",
-    "demo": "node --experimental-strip-types scripts/demo.ts"
+    "demo": "node --experimental-strip-types scripts/demo.ts",
+    "dev": "next dev apps/web",
+    "build": "next build apps/web",
+    "start": "next start apps/web",
+    "seed": "npx vitest run scripts/seed.test.ts"
   },
   "devDependencies": {
+    "@types/node": "^22.20.2",
+    "@types/react": "^19.3.0",
+    "fast-check": "^3.23.1",
+    "next": "^15.5.25",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0",
     "typescript": "^5.6.3",
-    "vitest": "^2.1.8",
-    "fast-check": "^3.23.1"
+    "vitest": "^2.1.8"
   }
 }
