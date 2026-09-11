@@ -139,7 +139,7 @@ dificultad:
 | Magnitud | Qué incluye | Para qué sirve |
 |---|---|---|
 | `mdl` | Todos los canales, constantes incluidas | Comparar lecturas rivales entre sí (puerta G5) |
-| `mdlActive` | Sólo los canales que **no** son constantes | Medir el esfuerzo real de resolver |
+| `mdlActive` | Sólo los canales que **varían** en el tablero | Medir el esfuerzo real de resolver |
 
 El motivo es cuantitativo. Un ejercicio tiene unos diez canales y en uno típico varían dos o tres;
 los siete u ocho restantes se explican con `CONST` a coste 1 y aportan un suelo prácticamente
@@ -154,17 +154,64 @@ Conceptualmente: los canales constantes son el **fondo** del ejercicio, no la re
 descubrir. Cuentan para decidir qué lectura es más simple; no cuentan para medir cuánto cuesta
 encontrarla.
 
+#### «Constante» se decide mirando los datos, no el operador elegido
+
+La primera implementación descontaba un canal cuando el operador que lo explicaba se llamaba
+`CONST`. Con un solo eje da igual, porque ahí las dos cosas coinciden. En cuanto hay dos ejes,
+no: en una matriz, un canal que varía por columnas **es constante a lo largo de cada fila**, y el
+solver lo describe con `CONST` precisamente porque es la lectura más barata. Descontarlo por el
+nombre del operador borraba del cómputo justo los canales que dan estructura a la matriz.
+
+El síntoma fue inequívoco: sobre 400 matrices, el coste activo salía **0,0** en todos los niveles
+de dificultad pedidos, y la dificultad medida se aplastaba entre 1 y 3. El criterio correcto es
+el dato: *¿toma este canal el mismo valor en todo el tablero?* Con ese cambio, más la corrección
+del generador que describe el doc 03 (canales biaxiales), la correlación en matrices pasó de
+**r = 0,38 a r = 0,73** en 2×2 y de **0,43 a 0,81** en 3×3.
+
+Vale la pena señalar lo que este episodio dice del método: el defecto no se encontró leyendo
+código, sino midiendo. Un número que sale 0,0 en las diez condiciones no es ruido.
+
 ## 6.3 Presupuesto de búsqueda por familia
 
 A menor evidencia, más estricta la puerta (doc 04):
 
-| Familia | Transiciones | ε (margen MDL) | `MAX_NODES` | Regla extra |
-|---|---|---|---|---|
-| `series` (5+1) | 5 | 3 | 20 000 | — |
-| `grid 3×3` | 6 por eje | 3 | 40 000 | comprobar ejes `row`, `col` y `diag` |
-| `grid 2×2` | 2 por eje | **5** | 40 000 | rechazo si ≥2 hipótesis de coste ≤ L_min+2 |
-| `analogy` | 1 | **6** | 60 000 | `A` y `C` deben diferir en ≥2 canales |
-| `odd_one_out` | n/a | — | — | enumerar `H_pred` completo |
+| Familia | Evidencia | ε (margen MDL) | Implementada |
+|---|---|---|---|
+| `series` (5+1) | 1 carril de 6 | 5 | sí |
+| `grid 3×3` | 3+3 carriles de 3 | 3 | sí |
+| `grid 2×2` | 2+2 carriles de 2 | **5** | sí |
+| `analogy` | 2 carriles de 2 | **6** | sí |
+| `odd_one_out` | n/a (predicado) | — | fase 7 |
+
+`MAX_NODES` desapareció del diseño y conviene decir por qué: la estrategia de *explicar y
+contrastar* (§6.1) no enumera hipótesis, así que no hay árbol de búsqueda que acotar. El coste es
+`O(opciones × canales × ejes × carriles × trazas × operadores)`, que sobre el catálogo actual son
+unos pocos miles de comprobaciones — microsegundos. El presupuesto de nodos era una defensa
+contra un problema que la arquitectura acabó no teniendo.
+
+### Limitación conocida: la correspondencia de menor movimiento
+
+El principio P3 prohíbe al solver mirar los identificadores de elemento; reconstruye la
+correspondencia entre celdas por asignación de coste mínimo, como haría el ojo. Eso tiene un
+precio medible, y es honesto dejarlo escrito.
+
+Cuando dos elementos **idénticos** avanzan con el mismo desplazamiento cíclico —dos puntos que
+recorren +3 huecos sobre una fila de 5— llega un momento en que uno aterriza donde estaba el otro.
+El emparejamiento de menor movimiento los cruza: es una asignación válida, con mínimo único (el
+detector de ambigüedad perceptual no salta), y **no es la que generó el tablero**. Las trazas
+resultantes no las explica ningún operador, y el ejercicio se rechaza con `UNSOLVABLE`. Es el 11 %
+de los intentos en `series`.
+
+El rechazo es el comportamiento correcto: si la lectura que un humano intentaría primero no
+funciona, publicar el ítem sería publicar un ítem irresoluble. Pero es **recall perdido**, no un
+error: son tableros legítimos que se tiran.
+
+La solución no es un parche. Cuando los elementos son indistinguibles, cualquier permutación es
+perceptualmente válida y el lector adopta la que revela un patrón; el solver debería explorar
+asignaciones alternativas, no sólo la de coste mínimo. Eso amplía `H`, lo que puede convertir
+ítems hoy únicos en ambiguos: es un experimento con medición, no un cambio de una línea. Queda
+para la fase 7. Mientras tanto, el rechazo `UNSOLVABLE` lleva en su detalle el canal que bloqueó
+la lectura, para que el histograma distinga este caso de un hueco real del catálogo.
 
 ## 6.4 Explicación estructurada
 

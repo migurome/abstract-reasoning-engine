@@ -9,12 +9,13 @@
   "scripts": {
     "test": "vitest run --root packages/engine",
     "test:watch": "vitest --root packages/engine",
-    "typecheck": "tsc -p packages/engine --noEmit",
-    "demo": "node --experimental-strip-types scripts/demo.ts",
+    "typecheck": "tsc -p packages/engine --noEmit && tsc -p apps/web --noEmit",
+    "demo": "vitest run scripts/demo.test.ts",
+    "calib": "vitest run scripts/calib.test.ts",
     "dev": "next dev apps/web",
     "build": "next build apps/web",
     "start": "next start apps/web",
-    "seed": "npx vitest run scripts/seed.test.ts"
+    "inspect": "vitest run scripts/inspect.test.ts"
   },
   "devDependencies": {
     "@types/node": "^22.20.2",

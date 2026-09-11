@@ -4,10 +4,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 const LETTERS = ['A', 'B', 'C', 'D', 'E'];
 
+interface CellDTO { svg: string; isUnknown: boolean }
+
 interface PracticeDTO {
   id: string;
-  cells: string[];
-  unknown: string;
+  family: string;
+  prompt: string;
+  /** El tablero ya viene por filas: series, matriz y analogía usan el mismo render. */
+  rows: CellDTO[][];
   options: string[];
   difficulty: number;
   nRules: number;
@@ -118,6 +122,7 @@ export default function PracticeClient() {
         <div className="row" style={{ justifyContent: 'space-between', marginBottom: 14 }}>
           <div className="tags">
             <span className={`t ${diffClass}`}>dificultad {ex.difficulty}/10</span>
+            <span className="t">{ex.family}</span>
             <span className="t">{ex.nRules} {ex.nRules === 1 ? 'lógica' : 'lógicas'}</span>
             <span className="t">Elo del ítem {ex.elo}</span>
           </div>
@@ -128,13 +133,16 @@ export default function PracticeClient() {
           </div>
         </div>
 
-        <p className="sub" style={{ marginBottom: 12 }}>¿Qué figura continúa la serie?</p>
+        <p className="sub" style={{ marginBottom: 12 }}>{ex.prompt}</p>
 
-        <div className="board">
-          {ex.cells.map((svg, i) => (
-            <div key={i} dangerouslySetInnerHTML={{ __html: svg }} />
+        <div className="boardRows">
+          {ex.rows.map((row, r) => (
+            <div className="board" key={r}>
+              {row.map((cell, c) => (
+                <div key={c} dangerouslySetInnerHTML={{ __html: cell.svg }} />
+              ))}
+            </div>
           ))}
-          <div dangerouslySetInnerHTML={{ __html: ex.unknown }} />
         </div>
 
         <div className="options">

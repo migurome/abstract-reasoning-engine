@@ -12,28 +12,54 @@ Esto es lo que permite añadir familias sin tocar el núcleo: el generador, el s
 de distractores y el evaluador de calidad trabajan sobre `Transition[]`, no sobre "series" ni
 "matrices".
 
+### De transiciones a **carriles**: una corrección del diseño inicial
+
+El diseño original exponía `transitions(axis): Transition[]`, una lista de pares
+`(origen → destino)`. Al implementar la familia `grid` quedó claro que era la abstracción
+equivocada, por una razón concreta: un par aislado no permite comprobar una regla con **memoria**.
+`ACCEL_PROG` (+1, +2, +3…) o un ciclo de periodo 3 no son propiedades de una transición, sino de
+una **secuencia ordenada**. Con transiciones sueltas habría que reconstruir el orden dentro del
+solver, es decir, deshacer justo lo que la abstracción acababa de destruir.
+
+La versión implementada expone **carriles**: listas ordenadas de índices de celda.
+
 ```ts
 export interface Family {
   readonly id: FamilyId;
-  readonly board: BoardSpec;              // celdas y posición de la incógnita
+  readonly cellCount: number;
+  readonly unknownIndex: number;
   readonly axes: readonly Axis[];
-  readonly allowedArity: readonly ('unary' | 'binary' | 'matricial')[];
-  readonly optionCount: number;           // 5 por defecto (formato EPSO)
+  readonly optionCount: number;           // 5 (formato EPSO)
+  readonly epsilon: number;               // margen de unicidad (doc 06)
 
-  /** Pares (origen → destino) que TODA regla del eje debe explicar. */
-  transitions(axis: Axis): readonly Transition[];
+  /** Listas ORDENADAS de índices de celda. Una regla del eje explica cada carril entero. */
+  lanes(axis: Axis): readonly (readonly number[])[];
 
-  /** Construye el tablero completo aplicando el programa. */
-  build(program: RuleProgram, ctx: Ctx): Result<Board>;
+  build(program: RuleProgram): Result<readonly Scene[]>;
 
-  /** Texto del enunciado. */
+  /** Disposición visual: filas de índices. Lo único que el renderer necesita saber. */
+  visualRows(): readonly (readonly number[])[];
+
   prompt(): string;
 }
 ```
 
-La propiedad clave: `transitions()` devuelve **todas** las transiciones, no sólo la que lleva a la
-incógnita. Es la formalización de la advertencia del manual EPSO: *"si la lógica que has
-descubierto no explica los 5 dibujos + solución, es que no vale"*.
+Con esto, las cuatro familias del MVP son la misma cosa vista de cuatro maneras:
+
+| Familia | Ejes | Carriles |
+|---|---|---|
+| `series` | `seq` | 1 carril de 6 |
+| `grid 2×2` | `row`, `col` | 2 carriles de 2 + 2 carriles de 2 |
+| `grid 3×3` | `row`, `col` | 3 carriles de 3 + 3 carriles de 3 |
+| `analogy` | `seq` | 2 carriles de 2 (`[A,B]` y `[C,?]`) |
+
+La propiedad clave se conserva y se refuerza: una regla debe explicar el carril **entero**, no
+sólo la transición que lleva a la incógnita. Es la formalización de la advertencia del manual
+EPSO: *"si la lógica que has descubierto no explica los 5 dibujos + solución, es que no vale"*.
+
+Y hay una consecuencia que valida la abstracción mejor que cualquier argumento: la familia
+`analogy` resultó ser **dos carriles de dos**, y no necesitó ni una línea en el solver, ni en los
+distractores, ni en el evaluador de calidad.
 
 ## 4.2 Las 5 familias
 
@@ -114,25 +140,56 @@ descubierto no explica los 5 dibujos + solución, es que no vale"*.
 
 ## 4.3 Cuadro resumen
 
-| Familia | Celdas | Transiciones | Evidencia | Riesgo ambigüedad | Fase |
+| Familia | Celdas | Evidencia | Riesgo ambigüedad | `epsilon` | Estado |
 |---|---|---|---|---|---|
-| `series` | 5+1 | 5 | Alta | Bajo | **MVP** |
-| `grid 2×2` | 3+1 | 2 por eje | Baja | **Alto** | **MVP** |
-| `grid 3×3` | 8+1 | 6 por eje | Alta | Bajo-medio | **MVP** |
-| `analogy` | 3+1 | 1 | **Muy baja** | **Muy alto** | **MVP** |
-| `missing_middle` | 4+1 | 4 (bidireccional) | Alta | Bajo | Fase 2 |
-| `odd_one_out` | 5 | n/a (predicado) | n/a | **Muy alto** | Fase 2 |
+| `series` | 5+1 | Alta | Bajo | 5 | **implementada** |
+| `grid 2×2` | 3+1 | Baja | **Alto** | 5 | **implementada** |
+| `grid 3×3` | 8+1 | Alta | Bajo-medio | 3 | **implementada** |
+| `analogy` | 3+1 | **Muy baja** | **Muy alto** | 6 | **implementada** |
+| `missing_middle` | 4+1 | Alta | Bajo | — | fase 7 |
+| `odd_one_out` | 5 | n/a (predicado) | **Muy alto** | — | fase 7 |
 
 La columna "evidencia" es el mejor predictor de problemas: **a menos transiciones observables,
-más estricta debe ser la puerta de unicidad**. El sistema ajusta automáticamente el presupuesto
-de búsqueda de hipótesis alternativas en función de ella.
+más estricta debe ser la puerta de unicidad**. `epsilon` es exactamente esa palanca, y la
+declara la familia, no el solver.
+
+### Lo que midió la implementación
+
+Tasas de aceptación con `strictness: normal`, 400 intentos por familia repartidos en los diez
+niveles de dificultad:
+
+| Familia | Aceptación | Rechazo dominante | r objetivo/medida | Rango de dificultad |
+|---|---|---|---|---|
+| `series` | 34,6 % | `NO_PROGRAM_FOUND` | 0,79 | 1–10 |
+| `grid 2×2` | 51,0 % | `AMBIGUOUS` | 0,73 | 2–10 |
+| `grid 3×3` | 40,8 % | `DEGENERATE_BOARD` | 0,81 | 3–10 |
+| `analogy` | 26,8 % | `AMBIGUOUS` | 0,87 | 2–10 |
+
+Tres lecturas que la tabla de riesgo predijo y los datos confirman:
+
+- **`analogy` es la familia cara**, y por el motivo anunciado: con una sola transición observable,
+  el rechazo dominante es `AMBIGUOUS`. Su `epsilon = 6` está haciendo su trabajo; el precio es
+  descartar tres de cada cuatro seeds. Es el reparto correcto: generar cuesta microsegundos,
+  publicar un ítem de doble solución cuesta la confianza en el producto.
+- **Las matrices no llegan a la dificultad 1, y no pueden.** Una matriz sin regla de columna
+  repite la primera columna en todas las filas, así que su mínimo estructural son dos lógicas.
+  La escala de dificultad es global —un 6 significa lo mismo en todas las familias, que es lo que
+  el Elo necesita—, así que las matrices ocupan la parte media-alta. Normalizar por familia haría
+  que el mando pareciese funcionar mejor a costa de que el número dejase de ser comparable.
+- **`DEGENERATE_BOARD` domina en 3×3** porque nueve celdas dan muchas más ocasiones de repetir una
+  casilla que seis.
 
 ## 4.4 Cómo se añade una familia nueva
 
 1. Crear `families/defs/miFamilia.ts` implementando `Family`.
 2. Registrarla en `families/registry.ts`.
-3. Añadir un caso en el renderer de tablero (disposición visual).
-4. Añadir su fila a la tabla de presupuestos de validación.
 
-**No se toca** el generador, ni el solver, ni los distractores, ni la calidad, ni la base de
-datos. Eso es el criterio de éxito del diseño de esta capa.
+Y ya está. En particular **no** hay paso 3: `visualRows()` es la disposición visual, así que el
+renderer no necesita un caso nuevo, y la interfaz web recorre `allFamilies()` para poblar sus
+selectores. Tampoco se toca el generador, ni el solver, ni los distractores, ni la calidad, ni la
+base de datos.
+
+Se verificó al implementar `grid` y `analogy` en la fase 6: los dos ficheros de familia, una línea
+en el registro, y ningún cambio en el núcleo salvo los que mejoraron el núcleo *para todas* las
+familias (la elección de eje por canal en el solver, y contar como activos los canales que varían
+en vez de los que no se llaman `CONST`). Ése es el criterio de éxito del diseño de esta capa.

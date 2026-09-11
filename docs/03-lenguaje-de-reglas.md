@@ -92,6 +92,30 @@ export interface Binding {
 
 > **Dos bindings del mismo eje no pueden escribir sobre el mismo canal del mismo selector.**
 
+La invariante es **por eje, no global**, y esa precisión es lo que hace posibles las matrices.
+Que el mismo canal avance por filas *y* por columnas no es un conflicto: es la construcción
+`fila^c(columna^r(semilla))`, que satisface las dos reglas a la vez y produce
+`valor(r,c) = semilla + Δfila·c + Δcolumna·r`.
+
+De hecho es la diferencia entre una matriz de verdad y dos series pegadas. Si cada canal vive en
+un solo eje, entonces cada canal es **constante a lo largo del otro eje**, y ésa es la lectura más
+barata que encuentra el solver: la matriz se resuelve leyendo filas y columnas por separado.
+Medido sobre 400 matrices generadas así, el coste activo salía 0,0 y ninguna pasaba de dificultad
+7 (ver el cierre del doc 08).
+
+Un canal biaxial exige dos cosas del operador, las dos comprobables:
+
+1. **Relativo, no absoluto.** `CYCLE` escribe `valores[c mod k]` ignorando lo que hubiera: la
+   regla de filas borraría la de columnas y ésta quedaría decorativa (rechazo
+   `RULE_ELIMINATES_NOTHING` garantizado). Sirven `PROGRESSION` y `COUNT_DELTA`.
+2. **Retículo cíclico (`wrap`).** Con saturación, el recorrido acumulado de los dos ejes desborda
+   y la última fila sale aplastada contra el tope; además dejaría de existir *una* progresión
+   común a todos los carriles, que es lo que el solver busca.
+
+En el MVP sólo `slot` y `rot` cumplen ambas, y no es casualidad: son los dos canales cíclicos
+amplios. Son también los que producen las matrices reconocibles del material real — el punto que
+se desplaza en diagonal, la figura que gira en los dos sentidos.
+
 Se verifica en construcción y da tres beneficios de golpe:
 
 - las reglas son genuinamente **independientes** (requisito explícito del evaluador de calidad);
@@ -125,7 +149,7 @@ coste(seedScene): 0.5 · nº_items + 0.25 · nº_glifos_distintos
 | O05 | `ACCEL_PROG` | unaria | 4 | `v += delta0 + accel·i` (velocidad variable) |
 | O06 | `SECOND_ORDER` | unaria | 5 | `v_i = v_{i-1} + v_{i-2}` |
 | O07 | `COMBINE` | binaria | 4 | `c = a ⊕ b`, `⊕ ∈ {+, −}` sobre canal numérico |
-| O08 | `DISTRIBUTE` | matricial | 4 | Los k valores aparecen 1 vez por fila y columna |
+| O08 | `DISTRIBUTE` | matricial | max(4, k+1) | Los k valores aparecen exactamente una vez en el carril |
 | O09 | `SLOT_SHIFT` | unaria | 2 | `slot += delta (mod n)` — desplazamiento/órbita |
 | O10 | `ROTATE` | unaria | 2 | `rot += delta (mod 24)` |
 | O11 | `REFLECT` | unaria | 3 | Refleja la escena sobre un eje `h/v/d1/d2` |
@@ -134,6 +158,30 @@ coste(seedScene): 0.5 · nº_items + 0.25 · nº_glifos_distintos
 | O14 | `PERMUTE_SLOTS` | unaria | 4 | Permutación fija del contenido entre slots |
 | O15 | `NEST` | unaria | 3 | Un elemento pasa a estar contenido en otro |
 | O16 | `MARKER_OP` | unaria | 6 | Un glifo-marcador actúa como **instrucción** sobre el resto |
+
+### Estado real de implementación (v0.2.0)
+
+Implementados y en producción: `CONST`, `ALTERNATE`, `CYCLE`, `PROGRESSION`, `ACCEL_PROG`,
+`COUNT_DELTA` y `DISTRIBUTE`. Los canales `slot` y `rot` cubren además el papel de `SLOT_SHIFT` y
+`ROTATE`, que en esta arquitectura no son operadores distintos sino `PROGRESSION` sobre un canal
+cíclico: factorizar operador × canal elimina esa duplicación del catálogo.
+
+`DISTRIBUTE` merece una nota porque nació de un problema concreto de carriles cortos. Con tres
+casillas y tres valores, «ciclo de periodo 3» y «los tres valores aparecen una vez cada uno» son
+**indistinguibles a partir de los datos**: no hay una cuarta casilla que confirme la repetición.
+La lectura honesta es la segunda, así que el generador emite `DISTRIBUTE` en vez de `CYCLE` cuando
+`longitud_carril <= |valores|`. Su coste `max(4, k+1)` es mayor que el de `CYCLE` porque la
+afirmación «cada valor exactamente una vez» es más fuerte que «se repiten en este orden».
+
+**No implementados**: los conjuntistas (`SET_OP` en sus variantes unión, intersección, XOR y
+diferencia). No es una omisión por falta de tiempo sino por una incompatibilidad estructural que
+conviene dejar escrita: todos los operadores actuales se aplican **a lo largo de un carril**
+(`celda[i+1] = op(celda[i])`), mientras que un conjuntista es **ternario y posicional**: las dos
+primeras casillas son libres y la tercera se deriva de ambas. Eso no es una regla distinta, es una
+vía de construcción distinta, y también una vía de validación distinta (el solver tendría que
+verificar una relación entre tres celdas, no una serie). Encajarlo a la fuerza en `inferSeries` /
+`holdsSeries` produciría un operador que miente sobre su propia semántica. Queda como trabajo
+explícito de la fase 7, con su propia interfaz `TernaryOperator`.
 
 `MARKER_OP` merece un comentario: corresponde a las *"órdenes o instrucciones"* del material EPSO
 (un símbolo dentro de la casilla ordena, por ejemplo, invertir el color). Es cara en MDL (6)

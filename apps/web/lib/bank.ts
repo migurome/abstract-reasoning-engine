@@ -14,18 +14,29 @@ import 'server-only';
 import {
   DEFAULT_CONFIG, ENGINE_VERSION, generateBatch, type Exercise, type GenConfig,
 } from '@are/engine';
-import { renderScene, renderUnknown } from '@are/render';
+import { renderScene } from '@are/render';
+import { cellSizeFor, renderBoardRows, type CellDTO } from './board.js';
 import {
   countExercises, getDb, getExercise, saveExercise, saveGenerationRun,
   type StoredExercise,
 } from '@are/persistence';
-import type { Scene } from '@are/engine';
+import type { FamilyId, Scene } from '@are/engine';
 
-/** Lo que ve el navegador mientras resuelve. Sin la respuesta. */
+export type { CellDTO };
+
+/**
+ * Lo que ve el navegador mientras resuelve. Sin la respuesta.
+ *
+ * El tablero viaja como FILAS de casillas, no como una lista plana: así una serie
+ * (una fila de seis), una matriz 3x3 (tres filas de tres) y una analogía (dos filas
+ * de dos) se pintan con el mismo componente, sin que el cliente sepa nada de
+ * familias.
+ */
 export interface PracticeDTO {
   id: string;
-  cells: string[];          // SVG de las casillas visibles
-  unknown: string;          // SVG de la casilla incógnita
+  family: string;
+  prompt: string;
+  rows: CellDTO[][];
   options: string[];        // SVG de las 5 opciones
   difficulty: number;
   nRules: number;
@@ -61,10 +72,13 @@ function toSaveInput(e: Exercise): Parameters<typeof saveExercise>[1] {
     id: `${e.engineVersion}:${e.seed}`,
     seed: e.seed,
     engineVersion: e.engineVersion,
-    familyId: e.config.family,
+    familyId: e.familyId,
     config: e.config,
     program: e.program,
     board: e.cells,
+    visualRows: e.visualRows,
+    unknownIndex: e.unknownIndex,
+    prompt: e.prompt,
     options: e.options,
     keyIndex: e.keyIndex,
     derivation: e.derivation,
@@ -93,28 +107,35 @@ function toSaveInput(e: Exercise): Parameters<typeof saveExercise>[1] {
  * Idempotente: `saveExercise` usa INSERT OR IGNORE y las seeds son deterministas,
  * así que llamarlo dos veces no duplica nada.
  */
-export function ensureBank(perLevel = 6): { created: number; total: number } {
+const FAMILIES: FamilyId[] = ['series', 'grid2x2', 'grid3x3', 'analogy'];
+const LEVELS = [2, 4, 6, 8, 10];
+
+export function ensureBank(perCell = 3): { created: number; total: number } {
   const d = getDb();
   const before = countExercises(d);
-  if (before >= perLevel * 5) return { created: 0, total: before };
+  const target = perCell * LEVELS.length * FAMILIES.length;
+  if (before >= target * 0.6) return { created: 0, total: before };
 
-  for (const difficulty of [2, 4, 6, 8, 10]) {
-    const config: GenConfig = { ...DEFAULT_CONFIG, targetDifficulty: difficulty };
-    const t0 = Date.now();
-    const { exercises, stats } = generateBatch(`bank-d${difficulty}`, perLevel, config);
+  for (const family of FAMILIES) {
+    for (const difficulty of LEVELS) {
+      const config: GenConfig = { ...DEFAULT_CONFIG, family, targetDifficulty: difficulty };
+      const t0 = Date.now();
+      const base = `bank-${family}-d${difficulty}`;
+      const { exercises, stats } = generateBatch(base, perCell, config);
 
-    for (const e of exercises) saveExercise(d, toSaveInput(e));
+      for (const e of exercises) saveExercise(d, toSaveInput(e));
 
-    // La telemetría de rechazos se persiste: es el diagnóstico del generador.
-    saveGenerationRun(d, {
-      baseSeed: `bank-d${difficulty}`,
-      config,
-      engineVersion: ENGINE_VERSION,
-      nAttempted: stats.attempted,
-      nAccepted: stats.accepted,
-      rejectReasons: stats.rejections,
-      durationMs: Date.now() - t0,
-    });
+      // La telemetría de rechazos se persiste: es el diagnóstico del generador.
+      saveGenerationRun(d, {
+        baseSeed: base,
+        config,
+        engineVersion: ENGINE_VERSION,
+        nAttempted: stats.attempted,
+        nAccepted: stats.accepted,
+        rejectReasons: stats.rejections,
+        durationMs: Date.now() - t0,
+      });
+    }
   }
 
   const total = countExercises(d);
@@ -124,11 +145,14 @@ export function ensureBank(perLevel = 6): { created: number; total: number } {
 export function toPracticeDTO(x: StoredExercise): PracticeDTO {
   const cells = x.board as Scene[];
   const options = x.options as StoredOption[];
+  const rows = x.visualRows as number[][];
+
   return {
     id: x.id,
-    cells: cells.map((c) => renderScene(c, { size: 108 })),
-    unknown: renderUnknown(108),
-    options: options.map((o) => renderScene(o.scene, { size: 100 })),
+    family: x.familyId,
+    prompt: x.prompt,
+    rows: renderBoardRows(cells, rows, x.unknownIndex, cellSizeFor(rows)),
+    options: options.map((o) => renderScene(o.scene, { size: 92 })),
     difficulty: x.difficultyPrior,
     nRules: x.nRules,
     elo: Math.round(x.elo),

@@ -42,7 +42,8 @@ export type Params = Readonly<Record<string, number | readonly number[] | string
  * `flip`, que ya está cubierto, de modo que el MVP no pierde expresividad real.
  */
 export type OperatorId =
-  | 'CONST' | 'PROGRESSION' | 'ACCEL_PROG' | 'ALTERNATE' | 'CYCLE' | 'COUNT_DELTA';
+  | 'CONST' | 'PROGRESSION' | 'ACCEL_PROG' | 'ALTERNATE' | 'CYCLE' | 'COUNT_DELTA'
+  | 'DISTRIBUTE';
 
 /** Una regla instanciada dentro de un programa. */
 export interface Binding {

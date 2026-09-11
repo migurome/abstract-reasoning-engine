@@ -14,16 +14,27 @@
  */
 
 import { useMemo, useState } from 'react';
-import { DEFAULT_CONFIG, generate } from '@are/engine';
-import { renderScene, renderUnknown } from '@are/render';
+import { DEFAULT_CONFIG, allFamilies, generate, type FamilyId, type RejectReason } from '@are/engine';
+import { renderScene } from '@are/render';
+import { cellSizeFor, renderBoardRows } from '../../lib/board.js';
 
 const LETTERS = ['A', 'B', 'C', 'D', 'E'];
 
-const REJECT_TEXT: Record<string, string> = {
+/** Se lee del registro, no de una lista a mano: añadir una familia la publica aquí. */
+const FAMILIES = allFamilies().map((f) => f.id);
+
+/**
+ * Tipado como `Record<RejectReason, ...>` a propósito: si el motor añade un motivo
+ * de rechazo y aquí no se explica, el compilador lo dice. Un laboratorio que
+ * muestra «motivo sin descripción» no sirve para diagnosticar.
+ */
+const REJECT_TEXT: Record<RejectReason, string> = {
   NO_PROGRAM_FOUND: 'el muestreo no halló un programa con el presupuesto de complejidad',
   SEED_SCENE_UNSAT: 'las precondiciones de las reglas son incompatibles entre sí',
   RULE_FAILED: 'una regla desbordó su retículo',
-  DEGENERATE_BOARD: 'dos casillas salían idénticas: la serie no evoluciona',
+  DEGENERATE_BOARD: 'dos casillas salían idénticas, o una lógica se repetía con periodo corto',
+  TOO_COMPLEX: 'demasiados elementos o solape excesivo en la escena',
+  OCCLUDED: 'una figura tapaba a otra por encima del umbral admisible',
   RULE_DOES_NOT_EXPLAIN: 'el programa no explica todas las transiciones (G1)',
   KEY_MISMATCH: 'la clave no satisface el programa (G2)',
   DISTRACTOR_ALSO_CORRECT: 'un distractor satisfacía todas las lógicas: doble solución (G3)',
@@ -35,18 +46,20 @@ const REJECT_TEXT: Record<string, string> = {
   NOT_ENOUGH_DISTRACTORS: 'no había distractores suficientes que cumplieran las restricciones',
   SINGLETON_KEY: 'la clave destacaba por un rasgo superficial: se adivinaría sin razonar',
   LOW_QUALITY: 'la puntuación de calidad quedó por debajo del umbral',
+  DIFFICULTY_OFF_TARGET: 'la dificultad medida se alejó demasiado de la pedida',
 };
 
 export default function StudioClient() {
   const [seed, setSeed] = useState('lab:1');
+  const [family, setFamily] = useState<FamilyId>('series');
   const [difficulty, setDifficulty] = useState(6);
   const [strictness, setStrictness] = useState<'draft' | 'normal' | 'exam'>('normal');
 
   const result = useMemo(() => {
     const t0 = performance.now();
-    const r = generate(seed, { ...DEFAULT_CONFIG, targetDifficulty: difficulty, strictness });
+    const r = generate(seed, { ...DEFAULT_CONFIG, family, targetDifficulty: difficulty, strictness });
     return { r, ms: performance.now() - t0 };
-  }, [seed, difficulty, strictness]);
+  }, [seed, family, difficulty, strictness]);
 
   const { r, ms } = result;
 
@@ -73,6 +86,12 @@ export default function StudioClient() {
           </div>
           <div>
             <label className="field">
+              Familia
+              <select value={family} onChange={(e) => { setFamily(e.target.value as FamilyId); }}>
+                {FAMILIES.map((f) => <option key={f} value={f}>{f}</option>)}
+              </select>
+            </label>
+            <label className="field">
               Dificultad objetivo: <b>{difficulty}</b>
               <input type="range" min={1} max={10} value={difficulty}
                      onChange={(e) => { setDifficulty(Number(e.target.value)); }} />
@@ -98,7 +117,7 @@ export default function StudioClient() {
           <p>
             <span className="mono" style={{ color: 'var(--bad)' }}>{r.reason}</span>
             {' — '}
-            {REJECT_TEXT[r.reason] ?? 'motivo sin descripción'}
+            {REJECT_TEXT[r.reason]}
           </p>
           {r.detail !== undefined && <p className="small mono">{r.detail}</p>}
           <p className="small">
@@ -117,15 +136,22 @@ export default function StudioClient() {
               <span className="t">calidad {r.value.quality.quality}</span>
               <span className="t">ambigüedad {r.value.quality.ambiguity}</span>
               <span className="t">{r.value.solve.verdict}</span>
+              <span className="t">{r.value.familyId}</span>
             </div>
             <span className="mono small">hash {r.value.contentHash}</span>
           </div>
 
-          <div className="board">
-            {r.value.cells.map((c, i) => (
-              <div key={i} dangerouslySetInnerHTML={{ __html: renderScene(c, { size: 96 }) }} />
-            ))}
-            <div dangerouslySetInnerHTML={{ __html: renderUnknown(96) }} />
+          <p className="small" style={{ margin: '0 0 10px' }}>{r.value.prompt}</p>
+
+          <div className="boardRows">
+            {renderBoardRows(r.value.cells, r.value.visualRows, r.value.unknownIndex, cellSizeFor(r.value.visualRows, 96))
+              .map((row, ri) => (
+                <div className="board" key={ri}>
+                  {row.map((cell, ci) => (
+                    <div key={ci} dangerouslySetInnerHTML={{ __html: cell.svg }} />
+                  ))}
+                </div>
+              ))}
           </div>
 
           <div className="options">
@@ -148,7 +174,7 @@ export default function StudioClient() {
               <h3>ADN</h3>
               <ul className="clean mono" style={{ fontSize: 12 }}>
                 {r.value.program.bindings.map((b, i) => (
-                  <li key={i}>{b.op}({String(b.channel)}) {JSON.stringify(b.params)}</li>
+                  <li key={i}>{b.op}({String(b.channel)}) @{b.axis} {JSON.stringify(b.params)}</li>
                 ))}
               </ul>
               <h3>Derivación</h3>

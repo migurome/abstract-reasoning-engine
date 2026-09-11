@@ -17,6 +17,7 @@
 import { canonicalKey } from '../core/canonical.js';
 import type { Scene } from '../core/scene.js';
 import type { RuleProgram } from '../rules/types.js';
+import type { Family } from '../families/types.js';
 import { buildElimination, type EliminationMatrix } from '../quality/elimination.js';
 import { checkAnticues } from '../quality/anticue.js';
 import type { Candidate } from './distractors.js';
@@ -43,7 +44,7 @@ function* combinations<T>(xs: readonly T[], k: number): Generator<T[]> {
 }
 
 export function selectDistractors(
-  cells: readonly Scene[], program: RuleProgram, key: Scene,
+  cells: readonly Scene[], family: Family, program: RuleProgram, key: Scene,
   candidates: readonly Candidate[], k = 4,
 ): Selection | null {
   // Se prioriza por plausibilidad, pero conservando variedad de etiquetas para
@@ -62,7 +63,7 @@ export function selectDistractors(
     if (keys.size !== k + 1) continue;
 
     const options = [key, ...combo.map((c) => c.scene)];
-    const elim = buildElimination(cells, options, program);
+    const elim = buildElimination(cells, family, options, program);
 
     // VALIDEZ: la clave (índice 0) debe ser la única que satisface todo.
     if (elim.fullySatisfying.length !== 1 || elim.fullySatisfying[0] !== 0) continue;

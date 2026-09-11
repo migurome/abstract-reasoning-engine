@@ -12,15 +12,30 @@ que la respuesta marcada es correcta y de que ninguna otra lo es.
 | Fase | Contenido | Estado |
 |---|---|---|
 | 0 | PRNG determinista, retículos, escena, canonicalización, correspondencia | ✅ |
-| 1 | Lenguaje de reglas: 6 operadores, ~25 reglas concretas | ✅ |
+| 1 | Lenguaje de reglas: 7 operadores, más de 25 reglas concretas | ✅ |
 | 2 | Generador, solver, 5 puertas de validación, distractores, calidad | ✅ |
 | 3 | Renderizador SVG | ✅ |
 | 4 | Aplicación web (Next.js): práctica, revisión, laboratorio | ✅ |
 | 5 | Persistencia (SQLite), intentos con contexto, Elo adaptativo | ✅ |
-| 6+ | Familias `grid`/`analogy`, MAP-Elites, IRT 2PL, ML | pendiente |
+| 6 | Familias `grid 2×2`, `grid 3×3` y `analogy`; carriles; canales biaxiales | ✅ |
+| 7+ | Operadores conjuntistas, MAP-Elites, IRT 2PL, ML | pendiente |
 
 54 tests en verde: propiedades, gauntlet de generación y renderizado.
-Correlación entre dificultad objetivo y dificultad estimada: **r = 0,87**.
+
+Calibración medida sobre 400 ejercicios por familia — `r` es la correlación entre la dificultad
+pedida y la estimada:
+
+| Familia | Aceptación | r | Rango de dificultad |
+|---|---|---|---|
+| `series` | 34,6 % | 0,79 | 1–10 |
+| `grid 2×2` | 51,0 % | 0,73 | 2–10 |
+| `grid 3×3` | 40,8 % | 0,81 | 3–10 |
+| `analogy` | 26,8 % | 0,87 | 2–10 |
+
+Las matrices no llegan a la dificultad 1 y no pueden: una matriz sin regla de columna repite la
+primera columna en todas las filas, así que dos lógicas son su mínimo estructural. La escala es
+global a propósito —un 6 significa lo mismo en todas las familias— porque es lo que necesitan el
+Elo y la selección adaptativa.
 
 ## Uso
 
@@ -28,11 +43,12 @@ Correlación entre dificultad objetivo y dificultad estimada: **r = 0,87**.
 npm install
 npm run dev                # aplicación web en http://localhost:3000
 npm test                   # suite del motor (54 tests)
+npm run typecheck          # motor + aplicación web
 npm run build              # build de producción
 
-npx vitest run scripts/demo.test.ts      # genera out/demo.html (banco estático)
-npx vitest run scripts/inspect.test.ts   # vuelca ejercicios en texto
-npx vitest run scripts/calib.test.ts     # mide el control de la dificultad
+npm run demo               # genera out/demo.html: banco estático de las 4 familias
+npm run calib              # mide el control de la dificultad, por familia
+npm run inspect            # vuelca ejercicios en texto
 ```
 
 La aplicación tiene tres vistas:
@@ -56,6 +72,7 @@ packages/engine     TypeScript puro, CERO dependencias, determinista
   solve/    trazas sin identificadores · explicación por opción · unicidad MDL
   distract/ mutaciones del programa · selección con restricciones
   quality/  matriz de eliminación · anti-pistas · métricas · puntuaciones
+  families/ carriles, geometría del tablero y construcción por familia
   generate/ muestreo de programas · orquestación
 packages/render     escena -> SVG (única capa con coma flotante)
 ```
@@ -73,6 +90,12 @@ packages/render     escena -> SVG (única capa con coma flotante)
    la correspondencia entre celdas por coste mínimo, como el ojo. Si demostrara la
    unicidad mirando el ADN, estaría demostrando que el ejercicio es resoluble por el
    generador, no por una persona.
+
+Y una cuarta que emergió al añadir familias: **una familia es una lista de carriles.** Una serie
+es un carril de seis; una matriz 3×3 son tres carriles de tres por filas más tres por columnas;
+una analogía son dos carriles de dos. El solver, los distractores y el evaluador de calidad
+trabajan contra carriles y no saben qué es una matriz. `analogy` se implementó sin tocar ninguno
+de los tres.
 
 ## Documentación de diseño
 

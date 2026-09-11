@@ -21,6 +21,9 @@ export interface StoredExercise {
   config: unknown;
   program: unknown;
   board: unknown;
+  visualRows: unknown;
+  unknownIndex: number;
+  prompt: string;
   options: unknown;
   keyIndex: number;
   derivation: unknown;
@@ -68,6 +71,9 @@ export interface SaveExerciseInput {
   config: unknown;
   program: unknown;
   board: unknown;
+  visualRows: unknown;
+  unknownIndex: number;
+  prompt: string;
   options: unknown;
   keyIndex: number;
   derivation: unknown;
@@ -91,15 +97,18 @@ export function saveExercise(d: DatabaseSync, x: SaveExerciseInput): void {
 
   d.prepare(`
     INSERT OR IGNORE INTO exercises (
-      id, seed, engine_version, family_id, config, program, board, options,
+      id, seed, engine_version, family_id, config, program, board,
+      visual_rows, unknown_index, prompt, options,
       key_index, derivation, content_hash, quality_score, ambiguity_score,
       difficulty_prior, rule_signature, n_rules, mdl_min, mdl_intended,
       visual_complexity, elo, elo_n, status, created_at
-    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,'published',?)
+    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,'published',?)
   `).run(
     x.id, x.seed, x.engineVersion, x.familyId,
     JSON.stringify(x.config), JSON.stringify(x.program),
-    JSON.stringify(x.board), JSON.stringify(x.options),
+    JSON.stringify(x.board),
+    JSON.stringify(x.visualRows), x.unknownIndex, x.prompt,
+    JSON.stringify(x.options),
     x.keyIndex, JSON.stringify(x.derivation), x.contentHash,
     x.qualityScore, x.ambiguityScore, x.difficultyPrior, x.ruleSignature,
     x.nRules, x.mdlMin, x.mdlIntended, x.visualComplexity, elo, now(),
@@ -123,6 +132,9 @@ function rowToExercise(r: Record<string, unknown>): StoredExercise {
     config: JSON.parse(r['config'] as string),
     program: JSON.parse(r['program'] as string),
     board: JSON.parse(r['board'] as string),
+    visualRows: JSON.parse(r['visual_rows'] as string),
+    unknownIndex: Number(r['unknown_index']),
+    prompt: r['prompt'] as string,
     options: JSON.parse(r['options'] as string),
     keyIndex: Number(r['key_index']),
     derivation: JSON.parse(r['derivation'] as string),

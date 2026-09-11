@@ -19,12 +19,13 @@ import { ROT_STEPS, SIDES_MIN } from '../core/lattices.js';
 import { channelSize, type ItemChannel } from '../core/channels.js';
 import type { Rng } from '../core/rng.js';
 import { makeItem, slotCount, type Glyph, type Item, type Layout, type Scene } from '../core/scene.js';
-import type { Binding, OperatorId, Params, RuleProgram } from '../rules/types.js';
+import type { Axis, Binding, OperatorId, Params, RuleProgram } from '../rules/types.js';
 import { rotationOrder } from '../core/canonical.js';
+import type { Family } from '../families/types.js';
 
 export interface SampleConfig {
-  readonly nCells: number;          // celdas totales, incluida la incógnita
-  readonly targetDifficulty: number; // 1..10
+  readonly family: Family;
+  readonly targetDifficulty: number;   // 1..10
   readonly maxItems: number;
 }
 
@@ -39,13 +40,32 @@ const NEUTRAL: readonly Glyph[] = [
   { kind: 'polygon', n: 5 }, { kind: 'star', n: 5 },
 ];
 
-/** Un canal candidato junto con la forma de instanciarlo. */
 interface ChannelSpec {
   readonly channel: ItemChannel | 'count';
   readonly weight: number;
-  /** Restricción que impone al glifo de los elementos seleccionados. */
   readonly glyphNeed: 'rotatable' | 'polygon' | 'none';
-  sample(rng: Rng, nCells: number, layout: Layout): { op: OperatorId; params: Params; seedValue: number } | null;
+  /**
+   * ¿Puede este canal gobernar los DOS ejes de una matriz a la vez?
+   *
+   * Hacen falta dos condiciones, y las dos son restrictivas:
+   *
+   *  1. El operador debe ser RELATIVO (leer el valor anterior y desplazarlo). Uno
+   *     absoluto como `CYCLE` escribe `valores[c mod k]` ignorando lo que hubiera,
+   *     así que la regla de filas borraría la de columnas y ésta quedaría
+   *     decorativa: rechazo `RULE_ELIMINATES_NOTHING` garantizado.
+   *  2. El retículo debe dar la vuelta (`wrap`). Con saturación, el recorrido
+   *     acumulado de los dos ejes desborda el retículo y la fila de abajo sale
+   *     aplastada contra el tope; además el solver ya no encontraría UNA progresión
+   *     común a todos los carriles.
+   *
+   * Sólo `slot` y `rot` cumplen ambas, y no por casualidad: son los dos canales
+   * cíclicos amplios. Son también los que producen las matrices reconocibles del
+   * material real, el punto que se desplaza en diagonal y la figura que gira en
+   * los dos sentidos.
+   */
+  readonly biaxial?: boolean;
+  /** `laneLen` = casillas del carril de ESE eje, no del tablero entero. */
+  sample(rng: Rng, laneLen: number, layout: Layout): { op: OperatorId; params: Params; seedValue: number } | null;
 }
 
 function gcd(a: number, b: number): number {
@@ -55,25 +75,21 @@ function gcd(a: number, b: number): number {
 /**
  * Periodo de una regla: cada cuántos pasos vuelve a repetirse un valor.
  *
- * Importa porque con UNA sola regla el periodo no puede ser menor o igual que el
- * número de casillas, o el tablero repite casillas y es degenerado. Con seis
- * casillas: una alternancia repite la 1, la 3 y la 5; un ciclo de tres repite la 1
- * y la 4; un giro de 90 grados tiene periodo 4 y repite también.
- *
- * Comprobarlo por anticipado evitó que dos de cada tres seeds de dificultad baja
- * se descartasen por `DEGENERATE_BOARD`.
+ * Con UNA sola regla el periodo no puede ser menor o igual que la longitud del
+ * carril, o el tablero repite casillas y sale degenerado. Sobre seis casillas: una
+ * alternancia repite la 1, la 3 y la 5; un ciclo de tres repite la 1 y la 4; un giro
+ * de 90 grados tiene periodo 4 y repite también.
  */
 function periodOf(op: OperatorId, params: Params, size: number): number {
   if (op === 'ALTERNATE') return 2;
-  if (op === 'CYCLE') {
+  if (op === 'CYCLE' || op === 'DISTRIBUTE') {
     const v = params['values'];
     return Array.isArray(v) ? v.length : 3;
   }
   if (op === 'PROGRESSION') {
     const delta = typeof params['delta'] === 'number' ? params['delta'] : 1;
     if (delta === 0) return 1;
-    // Con saturación o fallo la serie es monótona: nunca se repite un valor.
-    if (params['boundary'] !== 'wrap') return Infinity;
+    if (params['boundary'] !== 'wrap') return Infinity;   // monótona: nunca repite
     return size / gcd(size, Math.abs(delta));
   }
   return Infinity;
@@ -86,17 +102,27 @@ function startForProgression(rng: Rng, size: number, delta: number, steps: numbe
   return delta > 0 ? rng.range(0, size - 1 - span) : rng.range(span, size - 1);
 }
 
+/**
+ * En carriles cortos (matrices 3x3, analogías) no se puede confirmar la periodicidad
+ * de un ciclo a partir de los datos: con tres casillas y tres valores, "ciclo" y
+ * "los tres valores aparecen una vez cada uno" son indistinguibles. La lectura
+ * honesta es la segunda, así que ahí se emite `DISTRIBUTE` en vez de `CYCLE`.
+ */
+function periodicOp(laneLen: number, values: readonly number[]): OperatorId {
+  return laneLen <= values.length ? 'DISTRIBUTE' : 'CYCLE';
+}
+
 const CHANNELS: readonly ChannelSpec[] = [
   {
-    channel: 'slot', weight: 5, glyphNeed: 'none',
-    sample(rng, _n, layout) {
+    channel: 'slot', weight: 5, glyphNeed: 'none', biaxial: true,
+    sample(rng, _laneLen, layout) {
       const n = slotCount(layout);
       const delta = rng.pick([1, -1, 2, -2, 3].filter((d) => Math.abs(d) < n / 2 + 1));
       return { op: 'PROGRESSION', params: { delta, boundary: 'wrap' }, seedValue: rng.int(n) };
     },
   },
   {
-    channel: 'rot', weight: 4, glyphNeed: 'rotatable',
+    channel: 'rot', weight: 4, glyphNeed: 'rotatable', biaxial: true,
     sample(rng) {
       // Múltiplos de 45 y 90 grados: los giros que aparecen en el material real.
       const delta = rng.pick([6, -6, 3, -3, 8, -8, 12]);
@@ -105,42 +131,42 @@ const CHANNELS: readonly ChannelSpec[] = [
   },
   {
     channel: 'tone', weight: 4, glyphNeed: 'none',
-    sample(rng) {
+    sample(rng, laneLen) {
       if (rng.chance(1, 2)) {
         const values = rng.pick([[2, 1, 0], [0, 1, 2], [2, 0, 1]]);
-        return { op: 'CYCLE', params: { values }, seedValue: values[0] as number };
+        return { op: periodicOp(laneLen, values), params: { values }, seedValue: values[0] as number };
       }
       const values = rng.pick([[2, 0], [0, 2], [2, 1]]);
-      return { op: 'ALTERNATE', params: { values }, seedValue: values[0] as number };
+      return { op: periodicOp(laneLen, values), params: { values }, seedValue: values[0] as number };
     },
   },
   {
     channel: 'fill', weight: 3, glyphNeed: 'none',
-    sample(rng, nCells) {
+    sample(rng, laneLen) {
       if (rng.chance(1, 2)) {
         const values = rng.pick([[0, 4], [4, 0], [4, 2]]);
-        return { op: 'ALTERNATE', params: { values }, seedValue: values[0] as number };
+        return { op: periodicOp(laneLen, values), params: { values }, seedValue: values[0] as number };
       }
       const delta = rng.pick([1, -1]);
-      const start = startForProgression(rng, 5, delta, nCells - 1);
+      const start = startForProgression(rng, 5, delta, laneLen - 1);
       if (start === null) return null;
       return { op: 'PROGRESSION', params: { delta, boundary: 'fail' }, seedValue: start };
     },
   },
   {
     channel: 'size', weight: 3, glyphNeed: 'none',
-    sample(rng, nCells) {
+    sample(rng, laneLen) {
       const delta = rng.pick([1, -1]);
-      const start = startForProgression(rng, 6, delta, nCells - 1);
+      const start = startForProgression(rng, 6, delta, laneLen - 1);
       if (start === null) return null;
       return { op: 'PROGRESSION', params: { delta, boundary: 'fail' }, seedValue: start };
     },
   },
   {
     channel: 'sides', weight: 3, glyphNeed: 'polygon',
-    sample(rng, nCells) {
+    sample(rng, laneLen) {
       const delta = rng.pick([1, -1]);
-      const start = startForProgression(rng, 6, delta, nCells - 1);
+      const start = startForProgression(rng, 6, delta, laneLen - 1);
       if (start === null) return null;
       return { op: 'PROGRESSION', params: { delta, boundary: 'fail' }, seedValue: start };
     },
@@ -154,28 +180,92 @@ const CHANNELS: readonly ChannelSpec[] = [
 ];
 
 /**
- * Número de reglas según la dificultad objetivo.
+ * Número de reglas según la dificultad objetivo. Es la palanca más fuerte sobre la
+ * dificultad, así que conviene que sea nítida: con rangos solapados, la correlación
+ * entre objetivo y dificultad real se quedaba en r = 0,62.
  *
- * Es la palanca más fuerte sobre la dificultad, así que conviene que sea nítida:
- * con rangos solapados, medir la correlación entre objetivo y dificultad real daba
- * apenas r = 0,62 y ningún ejercicio por debajo de 5.
+ * El suelo lo impone la familia, no la dificultad: una matriz sin regla de columna
+ * repite la primera columna en todas las filas. Por eso la palanca cuenta reglas
+ * ADICIONALES sobre el mínimo estructural. Una serie va de 1 a 3 lógicas; una
+ * matriz, de 2 a 4. Consecuencia que conviene decir en voz alta: **una matriz no
+ * puede ser un ejercicio de dificultad 1**, y la escala de dificultad es global (un
+ * 6 significa lo mismo en todas las familias), así que las matrices ocupan la parte
+ * media-alta y no llegan al extremo fácil. Normalizar por familia haría que el
+ * mando pareciera funcionar mejor a costa de que el número dejase de ser comparable
+ * entre familias, que es justo lo que el Elo y la selección adaptativa necesitan.
  */
-function ruleCountFor(difficulty: number, rng: Rng): number {
-  if (difficulty <= 2) return 1;
-  if (difficulty <= 4) return rng.chance(3, 4) ? 1 : 2;
-  if (difficulty <= 6) return 2;
-  if (difficulty <= 8) return rng.chance(1, 2) ? 2 : 3;
-  return 3;
+function ruleCountFor(difficulty: number, rng: Rng, minRules: number): number {
+  const extra =
+    difficulty <= 2 ? 0
+    : difficulty <= 4 ? (rng.chance(3, 4) ? 0 : 1)
+    : difficulty <= 6 ? 1
+    : difficulty <= 8 ? (rng.chance(1, 2) ? 1 : 2)
+    : 2;
+  return minRules + extra;
 }
 
 /**
- * ¿Se usa un operador acelerado en este ejercicio?
+ * Reparto de reglas entre ejes para una familia de VARIOS ejes (las matrices).
  *
+ * El reparto ingenuo —un canal por eje, todos distintos— produce matrices fáciles,
+ * y el solver lo demuestra: si el tono sólo cambia por columnas, entonces el tono
+ * es CONSTANTE a lo largo de cada fila, y ésa es la lectura más barata. Una matriz
+ * así no es bidimensional; son dos series independientes pegadas. Medido sobre 400
+ * matrices, ninguna pasaba de dificultad 7 y la media se quedaba en 2,2.
+ *
+ * Lo que hace bidimensional a una matriz es que ALGÚN canal avance por los dos
+ * ejes: `celda(r,c).slot = semilla + dFila*c + dCol*r`. Entonces ninguna lectura
+ * de un solo eje lo declara constante y hay que componer las dos lógicas.
+ *
+ * El canal biaxial NO puede ir solo: con un único canal variando, las casillas de
+ * una misma antidiagonal salen idénticas (mismo `dFila*c + dCol*r`) y el tablero
+ * se rechaza por degenerado. Siempre lleva acompañante.
+ */
+function planMultiAxis(
+  rng: Rng, axes: readonly Axis[], nRules: number, pool: readonly ChannelSpec[],
+): { spec: ChannelSpec; axis: Axis }[] {
+  const plan: { spec: ChannelSpec; axis: Axis }[] = [];
+
+  // Con sólo dos reglas no cabe canal biaxial: ocuparía las dos y no quedaría
+  // acompañante. Es la matriz fácil, y está bien que exista en la parte baja
+  // de la escala.
+  if (nRules >= 3) {
+    const biaxial = pool.filter((c) => c.biaxial === true);
+    if (biaxial.length > 0) {
+      const shared = rng.pick(biaxial);
+      for (const axis of axes) plan.push({ spec: shared, axis });
+
+      // Con cuatro reglas caben DOS canales bidimensionales: la matriz dura, donde
+      // ninguna lectura de un solo eje explica nada y hay que componer los dos.
+      if (nRules >= 2 * axes.length) {
+        const second = biaxial.filter((c) => c.channel !== shared.channel);
+        if (second.length > 0) {
+          const other = rng.pick(second);
+          for (const axis of axes) plan.push({ spec: other, axis });
+        }
+      }
+    }
+  }
+
+  // El resto: canales nuevos, alternando ejes para que ninguno quede vacío.
+  for (let guard = 0; guard < 60 && plan.length < nRules; guard++) {
+    const axis = axes[plan.length % axes.length] as Axis;
+    const c = rng.pick(pool);
+    if (plan.some((x) => x.spec.channel === c.channel)) continue;
+    if (c.channel === 'count' && plan.some((x) => x.spec.channel === 'slot')) continue;
+    if (c.channel === 'slot' && plan.some((x) => x.spec.channel === 'count')) continue;
+    plan.push({ spec: c, axis });
+  }
+
+  // Invariante del formato: ningún eje sin regla, o la primera fila/columna se
+  // repite idéntica en todo el tablero.
+  const covered = new Set(plan.map((x) => x.axis));
+  return covered.size === axes.length ? plan : [];
+}
+
+/**
  * `ACCEL_PROG` es el operador con más poder discriminativo del catálogo (el patrón
  * "+1, +2, +3" del material EPSO): quien va con prisa lo lee como progresión lineal.
- * Estaba implementado y en el catálogo, pero el muestreador no lo emitía nunca, así
- * que el término "regla cara" de la fórmula de dificultad jamás se activaba y el
- * tramo alto de la escala era inalcanzable.
  */
 function wantsAccel(difficulty: number, rng: Rng): boolean {
   if (difficulty <= 5) return false;
@@ -184,64 +274,79 @@ function wantsAccel(difficulty: number, rng: Rng): boolean {
 
 export interface SampledProgram {
   readonly program: RuleProgram;
-  /** Canales usados, para el evaluador de calidad. */
   readonly channels: readonly string[];
 }
 
 export function sampleProgram(rng: Rng, cfg: SampleConfig): SampledProgram | null {
+  const family = cfg.family;
   const layout: Layout = rng.chance(3, 4) ? { kind: 'ring', n: 8 } : { kind: 'row', n: 5 };
-  const nRules = Math.min(ruleCountFor(cfg.targetDifficulty, rng), CHANNELS.length);
+  // Una familia con varios ejes necesita AL MENOS una regla por eje. Sin regla de
+  // columna, la primera columna de una matriz es idéntica en todas las filas y el
+  // tablero sale degenerado por construcción: era el 75 % de los rechazos.
+  // Consecuencia honesta: una matriz no puede ser un ítem de dificultad 1; tener dos
+  // lógicas es intrínseco al formato.
+  const multiAxis = family.axes.length > 1;
+  const nRules = ruleCountFor(cfg.targetDifficulty, rng, family.axes.length);
 
-  // ── 1 · Elegir canales DISTINTOS (invariante de independencia, doc 03.3) ──
+  const laneLenOf = (axis: Axis): number => family.lanes(axis)[0]?.length ?? 2;
+
+  // ── 1 · Repartir reglas entre ejes y canales ──────────────────────────────
+  // La invariante de independencia es por EJE, no global: que el mismo canal siga
+  // una regla por filas y otra por columnas no es un conflicto, es exactamente
+  // cómo se construye una matriz de verdad, y `fila^c(columna^r(semilla))`
+  // satisface las dos a la vez.
   const pool: ChannelSpec[] = [];
   for (const c of CHANNELS) for (let k = 0; k < c.weight; k++) pool.push(c);
 
-  const chosen: ChannelSpec[] = [];
-  for (let guard = 0; guard < 40 && chosen.length < nRules; guard++) {
-    const c = rng.pick(pool);
-    if (chosen.some((x) => x.channel === c.channel)) continue;
-    // `count` y `slot` interfieren: añadir elementos cambia qué slots están libres.
-    if (c.channel === 'count' && chosen.some((x) => x.channel === 'slot')) continue;
-    if (c.channel === 'slot' && chosen.some((x) => x.channel === 'count')) continue;
-    chosen.push(c);
+  let chosen: { spec: ChannelSpec; axis: Axis }[];
+
+  if (multiAxis) {
+    chosen = planMultiAxis(rng, family.axes, nRules, pool);
+  } else {
+    const axis = family.axes[0] as Axis;
+    chosen = [];
+    for (let guard = 0; guard < 60 && chosen.length < nRules; guard++) {
+      const c = rng.pick(pool);
+      if (chosen.some((x) => x.spec.channel === c.channel)) continue;
+      // `count` y `slot` interfieren: añadir elementos cambia qué huecos quedan libres.
+      if (c.channel === 'count' && chosen.some((x) => x.spec.channel === 'slot')) continue;
+      if (c.channel === 'slot' && chosen.some((x) => x.spec.channel === 'count')) continue;
+      chosen.push({ spec: c, axis });
+    }
   }
   if (chosen.length === 0) return null;
 
-  // ── 2 · Elegir el glifo compatible con TODAS las restricciones ────────────
-  const needsPolygon = chosen.some((c) => c.glyphNeed === 'polygon');
-  const needsRotatable = chosen.some((c) => c.glyphNeed === 'rotatable');
+  // ── 3 · Glifo compatible con TODAS las restricciones ──────────────────────
+  const needsPolygon = chosen.some((c) => c.spec.glyphNeed === 'polygon');
+  const needsRotatable = chosen.some((c) => c.spec.glyphNeed === 'rotatable');
 
   let glyph: Glyph;
-  if (needsPolygon) {
-    glyph = { kind: rng.chance(2, 3) ? 'polygon' : 'star', n: SIDES_MIN };
-  } else if (needsRotatable) {
-    glyph = rng.pick(ROTATABLE);
-  } else {
-    glyph = rng.pick(NEUTRAL);
-  }
-  // Comprobación explícita: un giro sobre un glifo sin orientación observable
-  // produciría celdas idénticas y un ejercicio insoluble.
+  if (needsPolygon) glyph = { kind: rng.chance(2, 3) ? 'polygon' : 'star', n: SIDES_MIN };
+  else if (needsRotatable) glyph = rng.pick(ROTATABLE);
+  else glyph = rng.pick(NEUTRAL);
+
+  // Un giro sobre un glifo sin orientación observable produciría celdas idénticas.
   if (needsRotatable && !Number.isFinite(rotationOrder(glyph))) return null;
 
-  // ── 3 · Instanciar las reglas ────────────────────────────────────────────
+  // ── 4 · Instanciar las reglas ─────────────────────────────────────────────
   const bindings: Binding[] = [];
   const seedValues = new Map<ItemChannel, number>();
-
   let accelBudget = wantsAccel(cfg.targetDifficulty, rng) ? 1 : 0;
   const soleRule = chosen.length === 1;
 
-  for (const spec of chosen) {
-    // Se reintenta el muestreo de parámetros en lugar de abandonar el programa
-    // entero: la restricción de periodo descarta parámetros concretos, no la
-    // combinación de canales. Sin el reintento, el rechazo sólo cambia de nombre
-    // (se medió: DEGENERATE_BOARD pasaba a NO_PROGRAM_FOUND con la misma tasa).
+  for (const { spec, axis } of chosen) {
+    const laneLen = laneLenOf(axis);
+
+    // Se reintentan los parámetros en lugar de abandonar el programa entero: la
+    // condición de periodo descarta parámetros concretos, no la combinación de
+    // canales. Sin reintento, el rechazo sólo cambiaría de nombre.
     let s: { op: OperatorId; params: Params; seedValue: number } | null = null;
     for (let attempt = 0; attempt < 12; attempt++) {
-      const cand = spec.sample(rng, cfg.nCells, layout);
+      const cand = spec.sample(rng, laneLen, layout);
       if (cand === null) continue;
       if (soleRule && spec.channel !== 'count') {
         const size = channelSize(spec.channel, layout);
-        if (periodOf(cand.op, cand.params, size) <= cfg.nCells) continue;
+        if (periodOf(cand.op, cand.params, size) <= laneLen) continue;
       }
       s = cand;
       break;
@@ -249,27 +354,32 @@ export function sampleProgram(rng: Rng, cfg: SampleConfig): SampledProgram | nul
     if (s === null) return null;
 
     // Sólo los canales cíclicos admiten aceleración sin desbordar: en `size` o
-    // `sides` una progresión acelerada agota el retículo en dos pasos.
+    // `sides` una progresión acelerada agota el retículo en dos pasos. Y hacen falta
+    // al menos cuatro casillas para que la aceleración sea observable.
+    //
+    // Un canal que gobierna los dos ejes queda fuera: la composición
+    // fila^c(columna^r(...)) sólo es limpia con desplazamientos constantes, y con
+    // aceleración el desplazamiento de una fila depende de en qué fila esté.
     const cyclic = spec.channel === 'slot' || spec.channel === 'rot';
-    if (accelBudget > 0 && cyclic && s.op === 'PROGRESSION') {
+    const biaxialHere = chosen.filter((x) => x.spec.channel === spec.channel).length > 1;
+    if (accelBudget > 0 && cyclic && !biaxialHere && s.op === 'PROGRESSION' && laneLen >= 4) {
       const delta0 = typeof s.params['delta'] === 'number' ? s.params['delta'] : 1;
       bindings.push({
-        op: 'ACCEL_PROG', channel: spec.channel, selector: { kind: 'all' }, axis: 'seq',
+        op: 'ACCEL_PROG', channel: spec.channel, selector: { kind: 'all' }, axis,
         params: { delta0, accel: rng.chance() ? 1 : -1, boundary: 'wrap' },
       });
       accelBudget -= 1;
     } else {
-      bindings.push({
-        op: s.op, channel: spec.channel, selector: { kind: 'all' }, axis: 'seq', params: s.params,
-      });
+      bindings.push({ op: s.op, channel: spec.channel, selector: { kind: 'all' }, axis, params: s.params });
     }
+
     if (spec.channel !== 'count') seedValues.set(spec.channel, s.seedValue);
   }
 
-  // ── 4 · Construir la escena semilla que satisface las precondiciones ─────
+  // ── 5 · Escena semilla que satisface las precondiciones ───────────────────
   const nSlots = slotCount(layout);
   const nItems = Math.min(
-    rng.range(1, chosen.some((c) => c.channel === 'count') ? 2 : 3),
+    rng.range(1, chosen.some((c) => c.spec.channel === 'count') ? 2 : 3),
     cfg.maxItems, nSlots - 2,
   );
   if (nItems < 1) return null;
@@ -295,13 +405,8 @@ export function sampleProgram(rng: Rng, cfg: SampleConfig): SampledProgram | nul
     });
   });
 
-  // Slots duplicados harían que dos elementos se tapasen: se descarta.
   if (new Set(items.map((i) => i.slot)).size !== items.length) return null;
 
-  return {
-    program: { seedScene: { layout, items }, bindings },
-    channels: chosen.map((c) => c.channel),
-  };
+  const seedScene: Scene = { layout, items };
+  return { program: { seedScene, bindings }, channels: chosen.map((c) => c.spec.channel) };
 }
-
-export { channelSize };

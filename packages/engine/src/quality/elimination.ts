@@ -10,19 +10,25 @@
  *   · toda fila de distractor debe tener al menos un `true`
  *     -> si no, ese distractor satisface TODAS las lógicas: doble solución;
  *   · toda columna debe tener al menos un `true`
- *     -> si no, esa lógica es DECORATIVA: se puede resolver el ejercicio sin
- *        descubrirla, así que infla la dificultad aparente sin aportar nada.
+ *     -> si no, esa lógica es DECORATIVA: se puede resolver el ítem sin descubrirla,
+ *        así que infla la dificultad aparente sin aportar nada.
  *
- * El segundo requisito es el que casi ningún generador comprueba, y es el que
- * hace que el ejercicio se pueda resolver por razonamiento parcial en vez de
- * ser un todo-o-nada.
+ * El segundo requisito es el que casi ningún generador comprueba, y es el que hace
+ * que el ejercicio se pueda resolver por razonamiento parcial en vez de ser un
+ * todo-o-nada.
+ *
+ * En familias con varios ejes cada lógica se comprueba contra SU eje: en una matriz,
+ * una regla de fila predice a partir de la celda de la izquierda y una de columna a
+ * partir de la de arriba.
  */
 
 import { channelSize, getChannel, isItemChannel, sceneCount, type ItemChannel } from '../core/channels.js';
 import { getOperator } from '../rules/registry.js';
 import type { Binding, RuleProgram } from '../rules/types.js';
-import type { Item, Scene } from '../core/scene.js';
 import { resolveSelector } from '../rules/types.js';
+import type { Item, Scene } from '../core/scene.js';
+import type { Family } from '../families/types.js';
+import { laneToUnknown } from '../families/types.js';
 
 /** Multiconjunto ordenado de valores de un canal: comparable sin identificadores. */
 function projection(scene: Scene, ch: ItemChannel): string {
@@ -34,23 +40,34 @@ function projection(scene: Scene, ch: ItemChannel): string {
   return vals.sort((a, b) => a - b).join(',');
 }
 
-/** Valor que la lógica `b` exige en la celda siguiente. */
-function expectedProjection(last: Scene, b: Binding, index: number): string | null {
+/** Celda desde la que predice la lógica `b`, y su posición en el carril. */
+export function predecessorFor(
+  cells: readonly Scene[], family: Family, b: Binding,
+): { source: Scene; index: number } | null {
+  const lane = laneToUnknown(family, b.axis);
+  if (lane === null || lane.length < 2) return null;
+  const prevIdx = lane[lane.length - 2] as number;
+  const source = cells[prevIdx];
+  return source === undefined ? null : { source, index: lane.length - 2 };
+}
+
+/** Valor que la lógica `b` exige en la celda incógnita. */
+function expectedProjection(source: Scene, b: Binding, index: number): string | null {
   const op = getOperator(b.op);
 
   if (b.channel === 'count') {
-    const next = op.step(sceneCount(last), index, b.params, 16);
+    const next = op.step(sceneCount(source), index, b.params, 16);
     return next === null ? null : String(next);
   }
   if (!isItemChannel(b.channel)) return null;
 
   const ch = b.channel;
-  const size = channelSize(ch, last.layout);
-  const selected = new Set(resolveSelector(last, b.selector));
+  const size = channelSize(ch, source.layout);
+  const selected = new Set(resolveSelector(source, b.selector));
   const vals: number[] = [];
 
-  for (let i = 0; i < last.items.length; i++) {
-    const item = last.items[i] as Item;
+  for (let i = 0; i < source.items.length; i++) {
+    const item = source.items[i] as Item;
     const cur = getChannel(item, ch);
     if (cur === null) continue;
     if (!selected.has(i)) { vals.push(cur); continue; }
@@ -62,9 +79,13 @@ function expectedProjection(last: Scene, b: Binding, index: number): string | nu
 }
 
 /** ¿Satisface la opción la lógica `b`? */
-export function satisfiesBinding(cells: readonly Scene[], option: Scene, b: Binding): boolean {
-  const last = cells[cells.length - 1] as Scene;
-  const expected = expectedProjection(last, b, cells.length - 1);
+export function satisfiesBinding(
+  cells: readonly Scene[], family: Family, option: Scene, b: Binding,
+): boolean {
+  const pred = predecessorFor(cells, family, b);
+  if (pred === null) return false;
+
+  const expected = expectedProjection(pred.source, b, pred.index);
   if (expected === null) return false;
 
   if (b.channel === 'count') return String(sceneCount(option)) === expected;
@@ -75,16 +96,16 @@ export function satisfiesBinding(cells: readonly Scene[], option: Scene, b: Bind
 export interface EliminationMatrix {
   /** `rows[i][j]` = la lógica j descarta la opción i. */
   readonly rows: readonly (readonly boolean[])[];
-  /** Opciones que satisfacen TODAS las lógicas (deberían ser sólo la clave). */
+  /** Opciones que satisfacen TODAS las lógicas (debería ser sólo la clave). */
   readonly fullySatisfying: readonly number[];
   /** Lógicas que no descartan ninguna opción: decorativas. */
   readonly decorativeBindings: readonly number[];
 }
 
 export function buildElimination(
-  cells: readonly Scene[], options: readonly Scene[], program: RuleProgram,
+  cells: readonly Scene[], family: Family, options: readonly Scene[], program: RuleProgram,
 ): EliminationMatrix {
-  const rows = options.map((o) => program.bindings.map((b) => !satisfiesBinding(cells, o, b)));
+  const rows = options.map((o) => program.bindings.map((b) => !satisfiesBinding(cells, family, o, b)));
 
   const fullySatisfying = rows.flatMap((r, i) => (r.every((x) => !x) ? [i] : []));
 

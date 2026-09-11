@@ -18,7 +18,7 @@ import { fail, ok } from '../core/result.js';
 import type { Result } from '../core/result.js';
 import type { Item, Scene } from '../core/scene.js';
 import { getOperator } from './registry.js';
-import type { Binding, Ctx, RuleProgram } from './types.js';
+import type { Axis, Binding, Ctx, RuleProgram } from './types.js';
 import { bindingCost, resolveSelector } from './types.js';
 
 /**
@@ -66,21 +66,27 @@ function applyAttrBinding(ctx: Ctx, binding: Binding): Result<Scene> {
   return ok({ ...last, items });
 }
 
-/** Aplica el programa completo a la historia y devuelve la celda siguiente. */
-export function applyProgram(ctx: Ctx, program: RuleProgram): Result<Scene> {
+/**
+ * Aplica un conjunto de bindings a la historia y devuelve la celda siguiente.
+ *
+ * Se separa de `applyProgram` porque las familias con varios ejes necesitan aplicar
+ * sólo los bindings de UN eje: en una matriz, avanzar por la fila aplica las reglas
+ * de fila, no las de columna.
+ */
+export function applyBindings(ctx: Ctx, bindings: readonly Binding[]): Result<Scene> {
   const last = ctx.history[ctx.history.length - 1];
   if (last === undefined) return fail('RULE_FAILED', 'historial vacío');
 
   let current = last;
   // 1 · Atributos.
-  for (const b of program.bindings) {
+  for (const b of bindings) {
     if (getOperator(b.op).kind !== 'attr') continue;
     const r = applyAttrBinding({ ...ctx, history: [...ctx.history.slice(0, -1), current] }, b);
     if (!r.ok) return r;
     current = r.value;
   }
   // 2 · Estructura.
-  for (const b of program.bindings) {
+  for (const b of bindings) {
     const op = getOperator(b.op);
     if (op.kind !== 'struct' || op.applyStruct === undefined) continue;
     const r = op.applyStruct({ ...ctx, history: [...ctx.history.slice(0, -1), current] }, b);
@@ -90,42 +96,53 @@ export function applyProgram(ctx: Ctx, program: RuleProgram): Result<Scene> {
   return ok(current);
 }
 
-/** Construye `nCells` celdas a partir de la escena semilla del programa. */
-export function buildSeries(program: RuleProgram, nCells: number): Result<readonly Scene[]> {
-  const cells: Scene[] = [program.seedScene];
-  for (let i = 1; i < nCells; i++) {
-    const r = applyProgram({ layout: program.seedScene.layout, history: cells }, program);
-    if (!r.ok) return r;
-    cells.push(r.value);
-  }
-  return ok(cells);
+/** Aplica el programa completo (todos los ejes). */
+export function applyProgram(ctx: Ctx, program: RuleProgram): Result<Scene> {
+  return applyBindings(ctx, program.bindings);
+}
+
+/** Aplica sólo los bindings de un eje concreto. */
+export function applyAxis(ctx: Ctx, program: RuleProgram, axis: Axis): Result<Scene> {
+  return applyBindings(ctx, program.bindings.filter((b) => b.axis === axis));
 }
 
 /**
- * G1 (doc 06.2): ¿explica el programa TODAS las transiciones?
+ * G1 (doc 06.2): ¿explica el programa TODAS las transiciones de TODOS los carriles?
+ *
  * Formaliza la advertencia del manual EPSO: una lógica que no explica las cinco
- * casillas y la solución no vale.
+ * casillas y la solución no vale. Con varios ejes, cada lógica se comprueba contra
+ * todos los carriles de SU eje: una regla de fila debe cumplirse en las tres filas,
+ * no sólo en la que lleva a la incógnita.
  */
-export function programExplainsAll(program: RuleProgram, cells: readonly Scene[]): boolean {
+export function programExplainsAll(
+  program: RuleProgram,
+  cells: readonly Scene[],
+  lanesOf: (axis: Axis) => readonly (readonly number[])[],
+): boolean {
   if (cells.length < 2) return false;
 
   for (const b of program.bindings) {
     const op = getOperator(b.op);
 
-    if (b.channel === 'count') {
-      const counts = cells.map(sceneCount);
-      if (!op.holdsSeries(counts, b.params, Math.max(...counts) + 2)) return false;
-      continue;
-    }
-    if (!isItemChannel(b.channel)) continue;
+    for (const lane of lanesOf(b.axis)) {
+      const laneCells = lane.map((i) => cells[i]).filter((c): c is Scene => c !== undefined);
+      if (laneCells.length < 2) continue;
 
-    const ch = b.channel;
-    const size = channelSize(ch, program.seedScene.layout);
-    const first = cells[0] as Scene;
-    for (const i of resolveSelector(first, b.selector)) {
-      const item = first.items[i] as Item;
-      const series = seriesById(cells, item.id, ch);
-      if (!op.holdsSeries(series, b.params, size)) return false;
+      if (b.channel === 'count') {
+        const counts = laneCells.map(sceneCount);
+        if (!op.holdsSeries(counts, b.params, Math.max(...counts) + 2)) return false;
+        continue;
+      }
+      if (!isItemChannel(b.channel)) continue;
+
+      const ch = b.channel;
+      const size = channelSize(ch, program.seedScene.layout);
+      const first = laneCells[0] as Scene;
+      for (const i of resolveSelector(first, b.selector)) {
+        const item = first.items[i] as Item;
+        const series = seriesById(laneCells, item.id, ch);
+        if (!op.holdsSeries(series, b.params, size)) return false;
+      }
     }
   }
   return true;

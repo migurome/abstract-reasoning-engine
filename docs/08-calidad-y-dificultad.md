@@ -79,20 +79,39 @@ difficulty = recortar(redondear(d_struct − 2.5), 1, 10)
    `L(programa del generador)`. Un ítem generado con 3 reglas que admite una lectura
    equivalente de 1 regla **es fácil**. Usar el ADN sobreestimaría siempre la dificultad;
    es el error de calibración más probable en un sistema de este tipo.
-2. Usa `L_activo` (los canales **no** constantes) y no el MDL total. Los ocho canales
+2. Usa `L_activo` (los canales que **varían**) y no el MDL total. Los ocho canales
    constantes aportan un suelo idéntico en todos los ítems; con el total, la escala se
    comprimía entre 7 y 9 y no se generaba **ni un solo ejercicio fácil** (doc 06.2).
+   «Varían» se decide mirando los datos, no el nombre del operador: la distinción es
+   irrelevante con un solo eje y decisiva con dos (doc 06.2).
 
-Efecto medido sobre 400 ejercicios: la correlación entre dificultad objetivo y dificultad
-estimada pasó de **r = 0,62 a r = 0,87**, y el histograma pasó de ocupar sólo los niveles
-5–10 a cubrir de 1 a 10.
+Efecto medido sobre 400 ejercicios de `series`: la correlación entre dificultad objetivo y
+dificultad estimada pasó de **r = 0,62 a r = 0,87**, y el histograma pasó de ocupar sólo los
+niveles 5–10 a cubrir de 1 a 10.
 
-| Objetivo | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Medida (media) | 1,3 | 1,3 | 2,4 | 2,4 | 4,1 | 4,4 | 6,1 | 7,0 | 8,2 | 8,7 |
+### Calibración por familia (400 ejercicios por familia, fase 6)
 
-El tramo alto queda algo por debajo del objetivo: con seis operadores el motor todavía no
-alcanza el 10 de forma fiable. Se corrige ampliando el catálogo (fase 6), no retocando la
+| Familia | r | Rango alcanzado | Objetivo 1 | 5 | 10 |
+|---|---|---|---|---|---|
+| `series` | 0,79 | 1–10 | 1,4 | 4,5 | 8,8 |
+| `grid 2×2` | 0,73 | 2–10 | 3,3 | 3,6 | 6,4 |
+| `grid 3×3` | 0,81 | 3–10 | 3,4 | 3,5 | 6,6 |
+| `analogy` | 0,87 | 2–10 | 2,3 | 5,3 | 8,3 |
+
+Dos observaciones que la tabla hace visibles y conviene no maquillar:
+
+- **Las matrices arrancan en 3, no en 1.** No es un defecto de la fórmula sino del formato: una
+  matriz necesita al menos una regla por eje, o la primera columna se repite en todas las filas.
+  Dos lógicas son su mínimo estructural. La palanca de dificultad cuenta por eso reglas
+  *adicionales sobre el mínimo de la familia*: una serie va de 1 a 3 lógicas, una matriz de 2 a 4.
+- **La escala es global a propósito.** Un 6 significa lo mismo en todas las familias. Normalizar
+  por familia subiría la r de las matrices de inmediato, pero el número dejaría de ser comparable
+  entre familias — y es justo la comparabilidad lo que necesitan el Elo y la selección adaptativa,
+  que eligen el siguiente ítem del banco entero sin mirar de qué familia viene.
+
+El tramo alto de las matrices queda por debajo del objetivo: con el catálogo actual, seis
+operadores y dos canales biaxiales, una matriz no llega al 10 de forma fiable. Se corrige
+ampliando el catálogo —los conjuntistas son el hueco evidente (doc 03.4)—, no retocando la
 fórmula, que es lo que haría un ajuste cosmético.
 
 ### Fase B · Elo online (desde el primer usuario)

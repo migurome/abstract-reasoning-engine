@@ -5,6 +5,11 @@
  * resultado de EJECUTAR CORRECTAMENTE UN PROGRAMA EQUIVOCADO. De ahí salen de
  * golpe todas las propiedades que se quieren: plausibilidad, etiqueta de error
  * exacta, valor diagnóstico y falsedad demostrable.
+ *
+ * Con varios ejes, cada lógica se aplica desde SU predecesor: en una matriz, la
+ * regla de fila parte de la casilla de la izquierda y la de columna de la de
+ * arriba. Es lo que hace un humano, y es lo que hace que el distractor represente
+ * un error real y no un artefacto del generador.
  */
 
 import { canonicalKey } from '../core/canonical.js';
@@ -15,6 +20,8 @@ import type { Item, Scene } from '../core/scene.js';
 import { getOperator } from '../rules/registry.js';
 import { resolveSelector, type Binding, type ErrorLabel } from '../rules/types.js';
 import type { RuleProgram } from '../rules/types.js';
+import type { Family } from '../families/types.js';
+import { predecessorFor } from '../quality/elimination.js';
 
 export interface Candidate {
   readonly scene: Scene;
@@ -33,19 +40,23 @@ const PLAUSIBILITY: Record<ErrorLabel, number> = {
 };
 
 /**
- * Aplica un binding de forma CIEGA a la última celda: coge la última casilla y le
+ * Aplica un binding de forma CIEGA: toma los valores de su celda de origen y le
  * aplica la regla tal cual, sin exigir que el pasado la cumpla. Es exactamente lo
  * que hace quien ha leído mal la lógica.
+ *
+ * `base` aporta la estructura de la escena resultante; `source` aporta los valores
+ * de partida del canal. En una serie ambas coinciden; en una matriz difieren cuando
+ * la lógica es de columna.
  */
-function stepBinding(last: Scene, binding: Binding, index: number): Scene | null {
+function stepBinding(base: Scene, source: Scene, binding: Binding, index: number): Scene | null {
   const op = getOperator(binding.op);
 
   if (binding.channel === 'count') {
-    const target = op.step(sceneCount(last), index, binding.params, 16);
+    const target = op.step(sceneCount(source), index, binding.params, 16);
     if (target === null) return null;
-    const delta = target - sceneCount(last);
-    if (delta === 0) return last;
-    const r = op.applyStruct?.({ layout: last.layout, history: [last] }, {
+    const delta = target - sceneCount(base);
+    if (delta === 0) return base;
+    const r = op.applyStruct?.({ layout: base.layout, history: [base] }, {
       ...binding, params: { ...binding.params, delta },
     });
     return r !== undefined && r.ok ? r.value : null;
@@ -53,64 +64,68 @@ function stepBinding(last: Scene, binding: Binding, index: number): Scene | null
 
   if (!isItemChannel(binding.channel)) return null;
   const ch: ItemChannel = binding.channel;
-  const size = channelSize(ch, last.layout);
-  const selected = new Set(resolveSelector(last, binding.selector));
+  const size = channelSize(ch, base.layout);
+  const selected = new Set(resolveSelector(base, binding.selector));
 
   const items: Item[] = [];
-  for (let i = 0; i < last.items.length; i++) {
-    const item = last.items[i] as Item;
+  for (let i = 0; i < base.items.length; i++) {
+    const item = base.items[i] as Item;
     if (!selected.has(i)) { items.push(item); continue; }
-    const current = getChannel(item, ch);
+
+    // El valor de partida sale de la celda de origen de ESTA lógica.
+    const srcItem = source.items[i] ?? item;
+    const current = getChannel(srcItem, ch);
     if (current === null) { items.push(item); continue; }
+
     const next = op.step(current, index, binding.params, size);
     if (next === null) return null;
     items.push(setChannel(item, ch, next));
   }
-  // Dos elementos en el mismo slot se taparían: la escena deja de ser legible.
+  // Dos elementos en el mismo hueco se taparían: la escena deja de ser legible.
   if (new Set(items.map((i) => i.slot)).size !== items.length) return null;
-  return { ...last, items };
+  return { ...base, items };
 }
 
 /**
- * Aplica el programa completo a la última celda saltándose un binding
- * (mutación M1: "detecté una lógica pero no la otra").
+ * Aplica el programa completo de forma ciega, opcionalmente sustituyendo u omitiendo
+ * un binding (mutaciones M1-M4, M9).
  */
 function applyProgramBlind(
-  last: Scene, program: RuleProgram, index: number,
+  cells: readonly Scene[], family: Family, program: RuleProgram, base: Scene,
   override?: { at: number; binding: Binding | null },
 ): Scene | null {
-  let current = last;
-  for (let i = 0; i < program.bindings.length; i++) {
-    let b = program.bindings[i] as Binding;
-    if (override !== undefined && override.at === i) {
-      if (override.binding === null) continue;   // omitida
-      b = override.binding;
+  let current = base;
+
+  for (const phase of ['attr', 'struct'] as const) {
+    for (let i = 0; i < program.bindings.length; i++) {
+      let b = program.bindings[i] as Binding;
+      if (override !== undefined && override.at === i) {
+        if (override.binding === null) continue;   // omitida
+        b = override.binding;
+      }
+      if (getOperator(b.op).kind !== phase) continue;
+
+      const pred = predecessorFor(cells, family, b);
+      if (pred === null) return null;
+
+      const next = stepBinding(current, pred.source, b, pred.index);
+      if (next === null) return null;
+      current = next;
     }
-    if (getOperator(b.op).kind === 'struct') continue;
-    const next = stepBinding(current, b, index);
-    if (next === null) return null;
-    current = next;
-  }
-  for (let i = 0; i < program.bindings.length; i++) {
-    let b = program.bindings[i] as Binding;
-    if (override !== undefined && override.at === i) {
-      if (override.binding === null) continue;
-      b = override.binding;
-    }
-    if (getOperator(b.op).kind !== 'struct') continue;
-    const next = stepBinding(current, b, index);
-    if (next === null) return null;
-    current = next;
   }
   return current;
 }
 
 /** Todos los candidatos a distractor derivados del programa. */
 export function generateCandidates(
-  cells: readonly Scene[], program: RuleProgram, key: Scene, rng: Rng,
+  cells: readonly Scene[], family: Family, program: RuleProgram, key: Scene, rng: Rng,
 ): readonly Candidate[] {
-  const last = cells[cells.length - 1] as Scene;
-  const index = cells.length - 1;
+  // Base estructural: el predecesor de la incógnita en el primer eje disponible.
+  const firstBinding = program.bindings[0];
+  const basePred = firstBinding === undefined ? null : predecessorFor(cells, family, firstBinding);
+  if (basePred === null) return [];
+  const base = basePred.source;
+
   const keyKey = canonicalKey(key);
   const out: Candidate[] = [];
 
@@ -124,10 +139,10 @@ export function generateCandidates(
     });
   };
 
-  // M1 · Omisión: aplicar todas las reglas menos una.
+  // M1 · Omisión: aplicar todas las lógicas menos una.
   if (program.bindings.length > 1) {
     for (let i = 0; i < program.bindings.length; i++) {
-      push(applyProgramBlind(last, program, index, { at: i, binding: null }), 'RULE_OMITTED', i);
+      push(applyProgramBlind(cells, family, program, base, { at: i, binding: null }), 'RULE_OMITTED', i);
     }
   }
 
@@ -135,20 +150,24 @@ export function generateCandidates(
   for (let i = 0; i < program.bindings.length; i++) {
     const b = program.bindings[i] as Binding;
     const op = getOperator(b.op);
-    const size = b.channel === 'count' ? 16 : channelSize(b.channel as ItemChannel, last.layout);
+    const size = b.channel === 'count' ? 16 : channelSize(b.channel as ItemChannel, base.layout);
     for (const p of op.perturb(b.params, rng, size)) {
       push(
-        applyProgramBlind(last, program, index, { at: i, binding: { ...b, params: p.params } }),
+        applyProgramBlind(cells, family, program, base, { at: i, binding: { ...b, params: p.params } }),
         p.label, i,
       );
     }
   }
 
-  // M5 · Inercia: repetir la última casilla tal cual.
-  push(last, 'LAST_CELL_REPEATED', -1);
+  // M5 · Inercia: repetir la casilla anterior tal cual.
+  push(base, 'LAST_CELL_REPEATED', -1);
 
   // M10 · Copiar otra casilla del tablero.
-  for (let t = 0; t + 1 < cells.length; t++) push(cells[t] as Scene, 'CELL_COPIED', -1);
+  for (let t = 0; t < cells.length; t++) {
+    if (t === family.unknownIndex) continue;
+    const c = cells[t];
+    if (c !== undefined && canonicalKey(c) !== canonicalKey(base)) push(c, 'CELL_COPIED', -1);
+  }
 
   // M11 · Perturbación local de la clave (último recurso, poco plausible).
   for (const ch of ['size', 'tone', 'fill', 'slot'] as const) {

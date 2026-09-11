@@ -12,12 +12,27 @@ import { it } from 'vitest';
 
 import { DEFAULT_CONFIG, generateBatch } from '../packages/engine/src/generate/generator.js';
 import type { Exercise } from '../packages/engine/src/generate/generator.js';
+import type { FamilyId } from '../packages/engine/src/families/types.js';
 import { renderScene, renderUnknown } from '../packages/render/src/svg.js';
 
 const LETTERS = ['A', 'B', 'C', 'D', 'E'];
 
+/** El tablero se pinta por filas: la familia declara la forma en `visualRows`. */
+function boardHtml(e: Exercise): string {
+  const size = e.visualRows.length > 1 ? 92 : 104;
+  return e.visualRows
+    .map((row) => {
+      const cells = row
+        .map((i) => i === e.unknownIndex
+          ? `<div class="cell unknown">${renderUnknown(size)}</div>`
+          : `<div class="cell">${renderScene(e.cells[i]!, { size })}</div>`)
+        .join('');
+      return `<div class="board">${cells}</div>`;
+    })
+    .join('');
+}
+
 function exerciseHtml(e: Exercise, n: number): string {
-  const cells = e.cells.map((c) => `<div class="cell">${renderScene(c, { size: 104 })}</div>`).join('');
   const options = e.options.map((o, i) => `
     <button class="opt" data-key="${o.isKey ? 1 : 0}" data-i="${i}">
       ${renderScene(o.scene, { size: 96 })}
@@ -33,7 +48,7 @@ function exerciseHtml(e: Exercise, n: number): string {
     <li><b>${LETTERS[w.option]}</b> — ${w.text} <code>${w.label ?? ''}</code></li>`).join('');
 
   const dna = e.program.bindings
-    .map((b) => `${b.op}(${b.channel}${b.params['delta'] !== undefined ? `, Δ=${b.params['delta']}` : ''}${b.params['values'] !== undefined ? `, [${b.params['values']}]` : ''})`)
+    .map((b) => `${b.op}(${String(b.channel)}@${b.axis}${b.params['delta'] !== undefined ? `, Δ=${b.params['delta']}` : ''}${b.params['values'] !== undefined ? `, [${String(b.params['values'])}]` : ''})`)
     .join(' + ');
 
   return `
@@ -44,12 +59,13 @@ function exerciseHtml(e: Exercise, n: number): string {
       <span class="t d${e.quality.difficulty}">dificultad ${e.quality.difficulty}/10</span>
       <span class="t">calidad ${e.quality.quality}</span>
       <span class="t">ambigüedad ${e.quality.ambiguity}</span>
+      <span class="t">${e.familyId}</span>
       <span class="t mono">seed ${e.seed}</span>
     </div>
   </header>
 
-  <p class="prompt">¿Qué figura continúa la serie?</p>
-  <div class="board">${cells}<div class="cell unknown">${renderUnknown(104)}</div></div>
+  <p class="prompt">${e.prompt}</p>
+  <div class="boardRows">${boardHtml(e)}</div>
   <div class="options">${options}</div>
 
   <div class="verdict" hidden></div>
@@ -93,12 +109,16 @@ it('genera out/demo.html', () => {
   const all: Exercise[] = [];
   const stats: string[] = [];
 
-  for (const d of [2, 4, 6, 8, 10]) {
-    const { exercises, stats: s } = generateBatch(
-      `demo-d${d}`, 3, { ...DEFAULT_CONFIG, targetDifficulty: d },
-    );
-    all.push(...exercises);
-    stats.push(`d=${d}: ${s.accepted}/${s.attempted} aceptados (${((s.accepted / s.attempted) * 100).toFixed(0)}%) · rechazos: ${Object.entries(s.rejections).map(([k, v]) => `${k}×${v}`).join(', ') || 'ninguno'}`);
+  const families: FamilyId[] = ['series', 'grid2x2', 'grid3x3', 'analogy'];
+
+  for (const family of families) {
+    for (const d of [2, 4, 6, 8, 10]) {
+      const { exercises, stats: s } = generateBatch(
+        `demo-${family}-d${d}`, 2, { ...DEFAULT_CONFIG, family, targetDifficulty: d },
+      );
+      all.push(...exercises);
+      stats.push(`${family} d=${d}: ${s.accepted}/${s.attempted} aceptados (${((s.accepted / s.attempted) * 100).toFixed(0)}%) · rechazos: ${Object.entries(s.rejections).map(([k, v]) => `${k}×${v}`).join(', ') || 'ninguno'}`);
+    }
   }
 
   const html = `<!doctype html>
@@ -129,6 +149,8 @@ it('genera out/demo.html', () => {
   .prompt { color:var(--muted); margin:0 0 10px; font-size:14px; }
   .board, .options { display:flex; flex-wrap:wrap; gap:8px; }
   .board { margin-bottom:16px; }
+  .boardRows { display:flex; flex-direction:column; gap:8px; margin-bottom:16px; }
+  .boardRows .board { margin-bottom:0; }
   .cell svg, .opt svg { display:block; border-radius:6px; }
   .options { margin-bottom:8px; }
   .opt { position:relative; padding:0; border:2px solid transparent; border-radius:10px;
@@ -158,7 +180,7 @@ it('genera out/demo.html', () => {
   .flags { display:flex; flex-wrap:wrap; gap:10px; font-size:13px; margin-top:4px; }
 </style></head><body><div class="wrap">
 <h1>Motor de razonamiento abstracto — banco generado</h1>
-<p class="sub">${all.length} ejercicios generados proceduralmente, validados y explicados. Formato EPSO: 5 casillas + incógnita, 5 opciones.</p>
+<p class="sub">${all.length} ejercicios generados proceduralmente, validados y explicados. Cuatro familias: serie, matriz 2×2, matriz 3×3 y analogía.</p>
 <div class="runstats"><b>Telemetría de generación</b><br>${stats.map((s) => `<code>${s}</code>`).join('<br>')}</div>
 ${all.map((e, i) => exerciseHtml(e, i + 1)).join('')}
 </div>

@@ -9,6 +9,7 @@
 import { renderScene } from '@are/render';
 import type { Scene } from '@are/engine';
 import { getDb, itemStats, listForReview, reviewsFor } from '@are/persistence';
+import { cellSizeFor, renderBoardRows } from '../../lib/board.js';
 import { ensureBank } from '../../lib/bank.js';
 import ReviewButtons from './ReviewButtons.js';
 
@@ -21,7 +22,7 @@ type StoredDerivation = {
   reasons: { text: string; eliminates: number[] }[];
   whyNot: { option: number; label: string | null; text: string }[];
 };
-type Binding = { op: string; channel: string; params: Record<string, unknown> };
+type Binding = { op: string; channel: string; axis: string; params: Record<string, unknown> };
 
 function paramText(p: Record<string, unknown>): string {
   const bits: string[] = [];
@@ -48,6 +49,7 @@ export default function AdminPage() {
       {items.map((x) => {
         const cells = x.board as Scene[];
         const options = x.options as StoredOption[];
+        const rows = x.visualRows as number[][];
         const der = x.derivation as StoredDerivation;
         const bindings = (x.program as { bindings: Binding[] }).bindings;
         const stats = itemStats(d, x.id, options.length);
@@ -63,14 +65,21 @@ export default function AdminPage() {
                 <span className="t">calidad {x.qualityScore}</span>
                 <span className="t">ambigüedad {x.ambiguityScore}</span>
                 <span className="t">Elo {Math.round(x.elo)} · n={x.eloN}</span>
+                <span className="t">{x.familyId}</span>
                 {x.status !== 'published' && <span className="t hard">{x.status}</span>}
               </div>
               <span className="mono small">{x.seed}</span>
             </div>
 
-            <div className="board">
-              {cells.map((c, i) => (
-                <div key={i} dangerouslySetInnerHTML={{ __html: renderScene(c, { size: 92 }) }} />
+            <p className="small" style={{ margin: '0 0 10px' }}>{x.prompt}</p>
+
+            <div className="boardRows">
+              {renderBoardRows(cells, rows, x.unknownIndex, cellSizeFor(rows, 92)).map((row, r) => (
+                <div className="board" key={r}>
+                  {row.map((cell, c) => (
+                    <div key={c} dangerouslySetInnerHTML={{ __html: cell.svg }} />
+                  ))}
+                </div>
               ))}
             </div>
 
@@ -97,7 +106,7 @@ export default function AdminPage() {
                 <h3>ADN</h3>
                 <ul className="clean mono" style={{ fontSize: 12 }}>
                   {bindings.map((b, i) => (
-                    <li key={i}>{b.op}({b.channel}) {paramText(b.params)}</li>
+                    <li key={i}>{b.op}({b.channel}) @{b.axis} {paramText(b.params)}</li>
                   ))}
                 </ul>
 

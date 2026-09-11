@@ -7,8 +7,9 @@
 import type { OperatorId, RuleOperator } from './types.js';
 import { ACCEL_PROG, ALTERNATE, CONST, CYCLE, PROGRESSION } from './defs/arith.js';
 import { COUNT_DELTA } from './defs/struct.js';
+import { DISTRIBUTE } from './defs/distribute.js';
 
-const ALL: readonly RuleOperator[] = [CONST, PROGRESSION, ACCEL_PROG, ALTERNATE, CYCLE, COUNT_DELTA];
+const ALL: readonly RuleOperator[] = [CONST, PROGRESSION, ACCEL_PROG, ALTERNATE, CYCLE, COUNT_DELTA, DISTRIBUTE];
 
 const BY_ID = new Map<OperatorId, RuleOperator>(ALL.map((op) => [op.id, op]));
 
@@ -33,7 +34,7 @@ export function operatorsForChannel(channel: string): readonly RuleOperator[] {
  * duplicaría hipótesis equivalentes sin añadir predicciones nuevas.
  */
 export function inferenceOperators(): readonly RuleOperator[] {
-  return [CONST, PROGRESSION, ALTERNATE, CYCLE, ACCEL_PROG];
+  return [CONST, PROGRESSION, ALTERNATE, CYCLE, DISTRIBUTE, ACCEL_PROG];
 }
 
-export { ACCEL_PROG, ALTERNATE, CONST, COUNT_DELTA, CYCLE, PROGRESSION };
+export { ACCEL_PROG, ALTERNATE, CONST, COUNT_DELTA, CYCLE, DISTRIBUTE, PROGRESSION };

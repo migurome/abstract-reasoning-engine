@@ -63,22 +63,40 @@ accesorio: cuentas de usuario, adaptatividad, ML, familias exóticas.
 - `item_stats` y alarma por `r_pbis`.
 - **Entregable**: la dificultad de un ítem se mueve con los datos reales.
 
-### Fase 6+ · Evolución
+### Fase 6 · Familias · **hecha**
+
+- Abstracción de **carriles** en `Family` (doc 04.1), que sustituye a `transitions()`.
+- Familias `grid 2×2`, `grid 3×3` y `analogy`, registradas y servidas por las tres vistas web.
+- Operador `DISTRIBUTE` para carriles cortos, donde «ciclo» no es afirmable con los datos.
+- Elección de eje **por canal** en el solver: una matriz cuyo tono sigue las filas y cuyo tamaño
+  sigue las columnas se resuelve sin lógica específica de matrices.
+- Canales **biaxiales** en el generador, que es lo que hace bidimensional a una matriz.
+- Corrección del coste activo: cuenta lo que varía, no lo que no se llama `CONST`.
+- **Entregable**: cuatro familias, 54 tests en verde, r de 0,73 a 0,87 según familia.
+
+Lo que **no** entró, y por qué: los operadores conjuntistas (`SET_OP`). Son ternarios y
+posicionales —las dos primeras casillas libres, la tercera derivada— y eso no es una regla
+distinta sino una vía de construcción y de validación distintas. Forzarlos dentro de
+`inferSeries`/`holdsSeries` habría producido un operador que miente sobre su propia semántica
+(doc 03.4). Pasa a la fase 7 con interfaz propia. `COMBINE` queda en el mismo saco por el mismo
+motivo.
+
+### Fase 7+ · Evolución
 
 | Fase | Contenido |
 |---|---|
-| 6 | Familias `grid` (2×2, 3×3) y `analogy`; operadores `SET_OP`, `DISTRIBUTE`, `COMBINE` |
-| 7 | MAP-Elites sustituyendo al muestreo con rechazo; archivo de ítems por descriptores |
-| 8 | IRT 2PL en lote (Python); selección adaptativa por información de Fisher |
-| 9 | GBM de arranque en frío; logit de elección de distractor; diagnóstico por tipo de error |
-| 10 | `missing_middle`, `odd_one_out`, `MARKER_OP`; ítems de dificultad extrema |
+| 7 | Operadores ternarios (`SET_OP`, `COMBINE`) con interfaz y validación propias; correspondencia de elementos más allá del coste mínimo (doc 06.3) |
+| 8 | MAP-Elites sustituyendo al muestreo con rechazo; archivo de ítems por descriptores |
+| 9 | IRT 2PL en lote (Python); selección adaptativa por información de Fisher |
+| 10 | GBM de arranque en frío; logit de elección de distractor; diagnóstico por tipo de error |
+| 11 | `missing_middle`, `odd_one_out`, `MARKER_OP`; ítems de dificultad extrema |
 
 ## 12.3 Alcance exacto del MVP (checklist del enunciado)
 
 | Requisito | Estado en el MVP |
 |---|---|
 | Representación de figuras | Completa, con retículos y layouts |
-| ≥ 10 reglas | **25** de las 30 del catálogo |
+| ≥ 10 reglas | 7 operadores × 8 canales × 2 semánticas de borde: **más de 25** instanciaciones muestreables |
 | ≥ 3 familias | `series`, `grid 2×2`, `grid 3×3`, `analogy` → **4** |
 | Generación procedural | Sí, reproducible por seed |
 | Solucionador | Sí, con las cinco puertas |
@@ -111,6 +129,7 @@ Medibles, no opinables:
 | Reproducción por seed | 100 % |
 | Tiempo de generación + validación por ítem | < 50 ms |
 | Cobertura de dificultad | al menos 20 ítems válidos en cada nivel 1–10 |
+| Correlación dificultad pedida / medida | r ≥ 0,70 en cada familia |
 
 El primero merece atención: **una tasa de aceptación demasiado alta es tan mala señal como una
 demasiado baja.** Si el 90 % de lo generado pasa la validación, es casi seguro que alguna puerta

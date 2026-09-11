@@ -15,7 +15,23 @@ import { allOperators, getOperator, inferenceOperators } from '../../src/rules/r
 import type { Params, RuleOperator } from '../../src/rules/types.js';
 import { makeRng } from '../../src/core/rng.js';
 import { makeItem, type Scene } from '../../src/core/scene.js';
-import { applyProgram, buildSeries, programExplainsAll } from '../../src/rules/apply.js';
+import { applyProgram, programExplainsAll } from '../../src/rules/apply.js';
+import type { RuleProgram } from '../../src/rules/types.js';
+import { ok, type Result } from '../../src/core/result.js';
+
+/** Carriles de una serie lineal: un único carril con todas las casillas. */
+const seqLanes = (n: number) => () => [Array.from({ length: n }, (_, i) => i)];
+
+/** Construye una serie lineal aplicando el programa paso a paso. */
+function buildSeries(program: RuleProgram, nCells: number): Result<readonly Scene[]> {
+  const cells: Scene[] = [program.seedScene];
+  for (let i = 1; i < nCells; i++) {
+    const r = applyProgram({ layout: program.seedScene.layout, history: cells }, program);
+    if (!r.ok) return r;
+    cells.push(r.value);
+  }
+  return ok(cells);
+}
 import { canonicalKey } from '../../src/core/canonical.js';
 
 /** Genera una serie aplicando `predict` repetidamente desde un valor inicial. */
@@ -225,14 +241,14 @@ describe('aplicación de programas', () => {
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.value).toHaveLength(6);
-    expect(programExplainsAll(program, r.value)).toBe(true);
+    expect(programExplainsAll(program, r.value, seqLanes(6))).toBe(true);
   });
 
   it('las posiciones avanzan un sector por paso, con reentrada cíclica', () => {
     const r = buildSeries(program, 9);
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    const slotsOfA = r.value.map((s) => s.items.find((i) => i.id === 'a')?.slot);
+    const slotsOfA = r.value.map((s: Scene) => s.items.find((i) => i.id === 'a')?.slot);
     expect(slotsOfA).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 0]);
   });
 
@@ -273,7 +289,7 @@ describe('aplicación de programas', () => {
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.value.map((s) => s.items.length)).toEqual([2, 3, 4, 5]);
-    expect(programExplainsAll(p, r.value)).toBe(true);
+    expect(programExplainsAll(p, r.value, seqLanes(4))).toBe(true);
   });
 
   it('applyProgram no lanza nunca, sea cual sea el binding', () => {

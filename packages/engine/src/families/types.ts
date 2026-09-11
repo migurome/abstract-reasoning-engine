@@ -1,0 +1,69 @@
+/**
+ * Familias de ejercicios (doc 04).
+ *
+ * LA ABSTRACCIÓN: una familia no define reglas ni figuras. Define un tablero y,
+ * sobre él, unos **carriles** (`lanes`): listas ordenadas de índices de celda que
+ * toda regla de ese eje debe explicar por completo.
+ *
+ *   series   1 carril de 6 celdas          [0,1,2,3,4,5]
+ *   grid 3x3 3 carriles de fila            [0,1,2] [3,4,5] [6,7,8]
+ *            3 carriles de columna         [0,3,6] [1,4,7] [2,5,8]
+ *   analogy  2 carriles de 2 celdas        [0,1] [2,3]
+ *
+ * La analogía A:B::C:? resulta ser, en esta descomposición, simplemente una familia
+ * con dos carriles de longitud dos. No necesita ni una línea de código especial en
+ * el solver, en los distractores ni en el evaluador de calidad: es la señal de que
+ * la abstracción está en el sitio correcto.
+ *
+ * Que una regla deba explicar TODOS los carriles de su eje es la formalización de
+ * la advertencia del manual EPSO: una lógica que no explica todas las casillas no
+ * vale.
+ */
+
+import type { Result } from '../core/result.js';
+import type { Scene } from '../core/scene.js';
+import type { Axis, RuleProgram } from '../rules/types.js';
+
+export type FamilyId = 'series' | 'grid2x2' | 'grid3x3' | 'analogy';
+
+export interface Family {
+  readonly id: FamilyId;
+  readonly label: string;
+  /** Celdas totales, incluida la incógnita. */
+  readonly cellCount: number;
+  /** Índice de la celda incógnita (siempre la última en las familias actuales). */
+  readonly unknownIndex: number;
+  readonly axes: readonly Axis[];
+  /** Cuántas opciones se ofrecen (5 en el formato EPSO). */
+  readonly optionCount: number;
+  /**
+   * Margen MDL de la puerta de unicidad. A menos evidencia observable, margen mayor
+   * y por tanto criterio más estricto (doc 06.3): con dos transiciones hay muchas más
+   * lecturas rivales que con cinco.
+   */
+  readonly epsilon: number;
+
+  /** Carriles del eje: cada uno, una lista ordenada de índices de celda. */
+  lanes(axis: Axis): readonly (readonly number[])[];
+
+  /** Construye el tablero completo (incluida la incógnita) a partir del programa. */
+  build(program: RuleProgram): Result<readonly Scene[]>;
+
+  /** Disposición visual: filas de índices de celda. */
+  visualRows(): readonly (readonly number[])[];
+
+  prompt(): string;
+}
+
+/** El carril del eje que termina en la incógnita, si existe. */
+export function laneToUnknown(family: Family, axis: Axis): readonly number[] | null {
+  for (const lane of family.lanes(axis)) {
+    if (lane[lane.length - 1] === family.unknownIndex) return lane;
+  }
+  return null;
+}
+
+/** Todos los carriles de todos los ejes que declara la familia. */
+export function allLanes(family: Family): { axis: Axis; lane: readonly number[] }[] {
+  return family.axes.flatMap((axis) => family.lanes(axis).map((lane) => ({ axis, lane })));
+}

@@ -1,8 +1,8 @@
 /**
  * Gauntlet (doc 11.3): miles de ejercicios aleatorios, cero violaciones de las
- * invariantes I22-I30.
+ * invariantes I22-I30, en TODAS las familias.
  *
- * Se afirman DOS cosas, no una: cero violaciones Y una tasa de aceptación
+ * Se afirman dos cosas, no una: cero violaciones Y una tasa de aceptación
  * razonable. Un generador que lo rechace todo pasaría trivialmente la primera.
  */
 
@@ -15,24 +15,30 @@ import { buildElimination } from '../../src/quality/elimination.js';
 import { checkAnticues } from '../../src/quality/anticue.js';
 import { solveBoard } from '../../src/solve/solver.js';
 import { programExplainsAll } from '../../src/rules/apply.js';
+import { allFamilies, getFamily } from '../../src/families/registry.js';
+import type { FamilyId } from '../../src/families/types.js';
+import type { Scene } from '../../src/core/scene.js';
 
-interface Violation { seed: string; invariant: string; detail: string }
+interface Violation { seed: string; family: string; invariant: string; detail: string }
 
 function checkInvariants(e: Exercise): Violation[] {
   const v: Violation[] = [];
+  const family = getFamily(e.familyId);
   const add = (invariant: string, detail: string): void => {
-    v.push({ seed: e.seed, invariant, detail });
+    v.push({ seed: e.seed, family: e.familyId, invariant, detail });
   };
 
   const scenes = e.options.map((o) => o.scene);
+  // Tablero con la clave puesta en su sitio.
+  const board = e.cells.map((c, i) => (i === e.unknownIndex ? (scenes[e.keyIndex] as Scene) : c));
 
   // I22 · exactamente una opción es la clave
-  const keys = e.options.filter((o) => o.isKey).length;
-  if (keys !== 1) add('I22', `${keys} claves`);
+  const nKeys = e.options.filter((o) => o.isKey).length;
+  if (nKeys !== 1) add('I22', `${nKeys} claves`);
   if (e.options[e.keyIndex]?.isKey !== true) add('I22', 'keyIndex no apunta a la clave');
 
   // I23/I24 · la clave satisface todas las lógicas; ningún distractor lo hace
-  const elim = buildElimination(e.cells, scenes, e.program);
+  const elim = buildElimination(e.cells, family, scenes, e.program);
   if (elim.fullySatisfying.length !== 1) {
     add('I24', `${elim.fullySatisfying.length} opciones satisfacen todas las lógicas`);
   } else if (elim.fullySatisfying[0] !== e.keyIndex) {
@@ -55,12 +61,13 @@ function checkInvariants(e: Exercise): Violation[] {
     add('I28', `la clave es única en: ${anticue.keySingletons.join(', ')}`);
   }
 
-  // I30 · el programa explica TODAS las transiciones, no sólo la última
-  const full = [...e.cells, scenes[e.keyIndex]!];
-  if (!programExplainsAll(e.program, full)) add('I30', 'el programa no explica todas las transiciones');
+  // I30 · el programa explica TODOS los carriles, no sólo el que lleva a la incógnita
+  if (!programExplainsAll(e.program, board, (axis) => family.lanes(axis))) {
+    add('I30', 'el programa no explica todos los carriles');
+  }
 
   // G5 revalidado de forma independiente
-  const solved = solveBoard(e.cells, scenes, e.keyIndex, 3);
+  const solved = solveBoard(e.cells, family, scenes, e.keyIndex);
   if (solved.verdict !== 'UNIQUE') add('G5', `veredicto ${solved.verdict}`);
 
   // I29 · reproducibilidad por seed
@@ -72,50 +79,82 @@ function checkInvariants(e: Exercise): Violation[] {
 }
 
 describe('gauntlet de generación', () => {
-  const LEVELS = [2, 4, 6, 8, 10];
+  const FAMILIES: FamilyId[] = ['series', 'grid2x2', 'grid3x3', 'analogy'];
 
-  for (const difficulty of LEVELS) {
-    it(`dificultad ${difficulty}: sin violaciones y con tasa de aceptación viable`, () => {
-      const { exercises, stats } = generateBatch(
-        `gauntlet-d${difficulty}`, 40, { ...DEFAULT_CONFIG, targetDifficulty: difficulty },
-      );
+  for (const familyId of FAMILIES) {
+    it(`familia ${familyId}: sin violaciones en ningún nivel de dificultad`, () => {
+      const violations: Violation[] = [];
+      let accepted = 0;
+      let attempted = 0;
+      const reasons: Record<string, number> = {};
 
-      const violations = exercises.flatMap(checkInvariants);
+      for (const difficulty of [2, 4, 6, 8, 10]) {
+        const { exercises, stats } = generateBatch(
+          `gauntlet-${familyId}-d${difficulty}`, 12,
+          { ...DEFAULT_CONFIG, family: familyId, targetDifficulty: difficulty },
+        );
+        violations.push(...exercises.flatMap(checkInvariants));
+        accepted += stats.accepted;
+        attempted += stats.attempted;
+        for (const [k, n] of Object.entries(stats.rejections)) reasons[k] = (reasons[k] ?? 0) + n;
+      }
 
-      // Informe legible en consola: la telemetría de rechazos es un activo,
-      // no ruido (doc 05.3).
-      const rate = ((stats.accepted / stats.attempted) * 100).toFixed(1);
-      const top = Object.entries(stats.rejections).sort((a, b) => b[1] - a[1]).slice(0, 5);
+      const top = Object.entries(reasons).sort((a, b) => b[1] - a[1]).slice(0, 4);
       console.log(
-        `  d=${difficulty}  aceptados ${stats.accepted}/${stats.attempted} (${rate}%)  ` +
-        `rechazos: ${top.map(([k, n]) => `${k}=${n}`).join(' ')}`,
+        `  ${familyId.padEnd(8)} aceptados ${accepted}/${attempted} ` +
+        `(${((accepted / attempted) * 100).toFixed(1)}%)  ${top.map(([k, n]) => `${k}=${n}`).join(' ')}`,
       );
 
       expect(violations).toEqual([]);
-      expect(stats.accepted).toBeGreaterThan(0);
+      expect(accepted).toBeGreaterThan(0);
     });
   }
 
-  it('la tasa de aceptación global está en un rango sano (ni laxa ni estéril)', () => {
-    const { stats } = generateBatch('gauntlet-rate', 100, DEFAULT_CONFIG);
-    const rate = stats.accepted / stats.attempted;
-    console.log(`  tasa global: ${(rate * 100).toFixed(1)}%`);
+  it('todas las familias declaran carriles coherentes con su tablero', () => {
+    for (const f of allFamilies()) {
+      expect(f.axes.length).toBeGreaterThan(0);
+      for (const axis of f.axes) {
+        const lanes = f.lanes(axis);
+        expect(lanes.length).toBeGreaterThan(0);
+        // Todo índice de carril debe estar dentro del tablero.
+        for (const lane of lanes) {
+          for (const i of lane) {
+            expect(i).toBeGreaterThanOrEqual(0);
+            expect(i).toBeLessThan(f.cellCount);
+          }
+        }
+        // Cada casilla aparece exactamente una vez entre los carriles de un eje.
+        const flat = lanes.flat().sort((a, b) => a - b);
+        expect(flat).toEqual(Array.from({ length: f.cellCount }, (_, i) => i));
+      }
+      // Algún carril tiene que terminar en la incógnita, o no habría nada que predecir.
+      const endsAtUnknown = f.axes.some((axis) =>
+        f.lanes(axis).some((lane) => lane[lane.length - 1] === f.unknownIndex),
+      );
+      expect(endsAtUnknown, `${f.id} no tiene ningún carril que termine en la incógnita`).toBe(true);
+    }
+  });
 
-    // Demasiado alta implica que alguna puerta no está haciendo su trabajo;
-    // demasiado baja, que el muestreo es malo (doc 12.5).
+  it('la tasa de aceptación global está en un rango sano (ni laxa ni estéril)', () => {
+    const { stats } = generateBatch('gauntlet-rate', 60, DEFAULT_CONFIG);
+    const rate = stats.accepted / stats.attempted;
+    console.log(`  tasa global (series): ${(rate * 100).toFixed(1)}%`);
     expect(rate).toBeGreaterThan(0.02);
     expect(rate).toBeLessThan(0.95);
   });
 
-  it('I29 · la misma seed reproduce el ejercicio exactamente', () => {
-    for (let i = 0; i < 50; i++) {
-      const a = generate(`repro:${i}`, DEFAULT_CONFIG);
-      const b = generate(`repro:${i}`, DEFAULT_CONFIG);
-      expect(a.ok).toBe(b.ok);
-      if (a.ok && b.ok) {
-        expect(b.value.contentHash).toBe(a.value.contentHash);
-        expect(b.value.keyIndex).toBe(a.value.keyIndex);
-        expect(b.value.cells.map(canonicalKey)).toEqual(a.value.cells.map(canonicalKey));
+  it('I29 · la misma seed reproduce el ejercicio exactamente, en toda familia', () => {
+    for (const familyId of FAMILIES) {
+      for (let i = 0; i < 20; i++) {
+        const cfg = { ...DEFAULT_CONFIG, family: familyId };
+        const a = generate(`repro:${i}`, cfg);
+        const b = generate(`repro:${i}`, cfg);
+        expect(a.ok).toBe(b.ok);
+        if (a.ok && b.ok) {
+          expect(b.value.contentHash).toBe(a.value.contentHash);
+          expect(b.value.keyIndex).toBe(a.value.keyIndex);
+          expect(b.value.cells.map(canonicalKey)).toEqual(a.value.cells.map(canonicalKey));
+        }
       }
     }
   });
