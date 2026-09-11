@@ -55,7 +55,14 @@ CREATE TABLE IF NOT EXISTS exercises (
 
 CREATE INDEX IF NOT EXISTS ix_ex_status ON exercises (status, family_id, difficulty_prior);
 CREATE INDEX IF NOT EXISTS ix_ex_sig    ON exercises (rule_signature);
-CREATE INDEX IF NOT EXISTS ix_ex_hash   ON exercises (content_hash);
+-- UNIQUE y no un índice cualquiera: dos seeds distintas PUEDEN producir el mismo
+-- ejercicio, y servirlo dos veces al mismo usuario es un defecto. Con
+-- INSERT OR IGNORE, el segundo se descarta solo y de forma atómica.
+--
+-- Sólo es seguro desde que content_hash tiene 64 bits: con los 32 de antes, la
+-- paradoja del cumpleaños daba colisiones hacia los 77.000 ítems, y cada colisión
+-- habría descartado en silencio un ejercicio legítimo.
+CREATE UNIQUE INDEX IF NOT EXISTS ix_ex_hash ON exercises (content_hash);
 CREATE INDEX IF NOT EXISTS ix_ex_elo    ON exercises (status, elo);
 
 -- Unión N:M ejercicio-regla: permite preguntar qué operadores resultan difíciles.

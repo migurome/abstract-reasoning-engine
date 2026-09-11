@@ -9,13 +9,16 @@
 import { NextResponse } from 'next/server';
 import { getAbility, getDb, pickForAbility } from '@are/persistence';
 import { ensureBank, toPracticeDTO } from '../../../lib/bank.js';
+import { opaqueId, opaqueIdList } from '../../../lib/input.js';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: Request): Promise<NextResponse> {
   const url = new URL(req.url);
-  const userKey = url.searchParams.get('userKey') ?? 'anon';
-  const exclude = (url.searchParams.get('exclude') ?? '').split(',').filter(Boolean);
+  const userKey = opaqueId(url.searchParams.get('userKey'), 'anon');
+  // La lista de exclusión CONSTRUYE la consulta (un `NOT IN` con un marcador por
+  // elemento): sin tope, el cliente decide el tamaño del SQL que ejecuta el servidor.
+  const exclude = opaqueIdList(url.searchParams.get('exclude'));
 
   ensureBank();
   const d = getDb();

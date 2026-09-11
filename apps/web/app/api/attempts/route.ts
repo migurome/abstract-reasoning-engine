@@ -11,21 +11,23 @@ import { NextResponse } from 'next/server';
 import { ENGINE_VERSION } from '@are/engine';
 import { getDb, recordAttempt } from '@are/persistence';
 import { errorLabelOf, reveal } from '../../../lib/bank.js';
+import { boundedInt, LIMITS, opaqueId } from '../../../lib/input.js';
 
 export const dynamic = 'force-dynamic';
 
 /** Tope del formato EPSO. El cliente no decide cuántas opciones hay. */
 const MAX_OPTIONS = 5;
 
+/** Lo que el navegador dice haber hecho. Nada de esto se cree sin comprobar. */
 interface Body {
-  userKey?: string;
-  sessionId?: string;
-  exerciseId?: string;
-  chosenIdx?: number | null;
-  latencyMs?: number;
-  nChanges?: number;
-  abandoned?: boolean;
-  positionInSet?: number;
+  userKey?: unknown;
+  sessionId?: unknown;
+  exerciseId?: unknown;
+  chosenIdx?: unknown;
+  latencyMs?: unknown;
+  nChanges?: unknown;
+  abandoned?: unknown;
+  positionInSet?: unknown;
 }
 
 export async function POST(req: Request): Promise<NextResponse> {
@@ -46,16 +48,16 @@ export async function POST(req: Request): Promise<NextResponse> {
   const errorLabel = r.correct || chosenIdx === null ? null : errorLabelOf(b.exerciseId, chosenIdx);
 
   const { theta, expected } = recordAttempt(getDb(), {
-    userKey: b.userKey ?? 'anon',
-    sessionId: b.sessionId ?? 'sess',
+    userKey: opaqueId(b.userKey, 'anon'),
+    sessionId: opaqueId(b.sessionId, 'sess'),
     exerciseId: b.exerciseId,
     chosenIdx,
     isCorrect: abandoned ? null : r.correct,
-    latencyMs: b.latencyMs ?? null,
-    nChanges: b.nChanges ?? 0,
+    latencyMs: boundedInt(b.latencyMs, LIMITS.latencyMs),
+    nChanges: boundedInt(b.nChanges, LIMITS.nChanges) ?? 0,
     abandoned,
     errorLabel,
-    positionInSet: b.positionInSet ?? null,
+    positionInSet: boundedInt(b.positionInSet, LIMITS.positionInSet),
     engineVersion: ENGINE_VERSION,
   });
 

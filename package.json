@@ -7,7 +7,8 @@
     "apps/*"
   ],
   "scripts": {
-    "test": "vitest run --root packages/engine",
+    "test": "vitest run --root packages/engine && vitest run apps/web/lib",
+    "test:engine": "vitest run --root packages/engine",
     "test:watch": "vitest --root packages/engine",
     "typecheck": "tsc -p packages/engine --noEmit && tsc -p apps/web --noEmit",
     "demo": "vitest run scripts/demo.test.ts",

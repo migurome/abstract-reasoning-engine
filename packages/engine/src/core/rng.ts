@@ -22,6 +22,17 @@ function splitmix32(seed: number): () => number {
 }
 
 /** FNV-1a de 32 bits sobre una cadena UTF-16. Determinista y sin dependencias. */
+/**
+ * Hash de 32 bits para SEMBRAR el generador pseudoaleatorio.
+ *
+ * No se usa para identificar contenido, y no debe usarse: para eso está `hash64`
+ * en `core/hash.ts`, cuyos 32 bits adicionales evitan colisiones que con 2³²
+ * valores aparecerían hacia los 77.000 ítems.
+ *
+ * Y no debe CAMBIARSE: cambiarla altera el flujo de números de toda seed
+ * existente, de modo que cada ejercicio del banco pasaría a ser otro. Es intocable
+ * por contrato (principio P4: la seed reproduce el ejercicio), no por comodidad.
+ */
 export function hashString(s: string): number {
   let h = 0x811c9dc5;
   for (let i = 0; i < s.length; i++) {

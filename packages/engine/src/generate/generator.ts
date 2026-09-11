@@ -11,7 +11,8 @@
  */
 
 import { canonicalJson, canonicalKey, sceneHash } from '../core/canonical.js';
-import { hashString, makeRng } from '../core/rng.js';
+import { makeRng } from '../core/rng.js';
+import { hash64 } from '../core/hash.js';
 import { fail, ok, type RejectReason, type Result } from '../core/result.js';
 import type { Scene } from '../core/scene.js';
 import { programCost, programRuleCost, programExplainsAll } from '../rules/apply.js';
@@ -243,14 +244,14 @@ export function generate(seed: string, config: GenConfig = DEFAULT_CONFIG): Resu
       : o.label === null ? '' : ERROR_TEXT[o.label],
   }));
 
-  const contentHash = hashString(
+  const contentHash = hash64(
     canonicalJson({
       family: family.id,
       cells: board.map(canonicalKey),
       options: optionScenes.map(sceneHash),
       keyIndex,
     }),
-  ).toString(16);
+  );
 
   return ok({
     seed, engineVersion: ENGINE_VERSION, config, familyId: family.id,

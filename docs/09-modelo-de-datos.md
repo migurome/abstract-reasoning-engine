@@ -226,3 +226,30 @@ consultas interesantes ("¿hay dos ejercicios con la misma clave?", "¿se repite
 
 Igualmente, `Solution` no es una entidad: la solución es `key_index` más `derivation`, ambos
 atributos del ejercicio. Crear una tabla para una relación 1:1 obligatoria sólo añade ceremonia.
+
+
+## 9.8 Por qué el hash de contenido tiene 64 bits, y por qué es UNIQUE
+
+El doc declaraba desde el principio que el banco es «caché verificable por
+`content_hash`». Durante mucho tiempo eso fue una frase: el hash se escribía, se
+indexaba y **no se consultaba nunca**, y además era de 32 bits.
+
+Los 32 bits no daban. Por la paradoja del cumpleaños, con 2³² valores se esperan
+colisiones alrededor de los **77.000 ítems**, y el sistema promete generación
+prácticamente ilimitada. Peor aún: una vez que el hash se usa para deduplicar, cada
+colisión descarta en silencio un ejercicio legítimo. Con 64 bits el mismo cálculo
+sitúa las colisiones cerca de los 4.000 millones, holgura suficiente para la vida
+del sistema. Comprobado sobre 200.000 claves sin una sola colisión (invariante I46).
+
+Hay dos funciones de hash a propósito y **no deben unificarse**:
+
+| Función | Para qué | Ancho | ¿Se puede cambiar? |
+|---|---|---|---|
+| `hashString` (`core/rng.ts`) | sembrar el PRNG | 32 bits | **No.** Cambiarla altera el flujo de toda seed existente: cada ejercicio del banco pasaría a ser otro |
+| `hash64` (`core/hash.ts`) | identificar contenido | 64 bits | Sí, es sólo una etiqueta |
+
+Con el hash ya fiable, el índice pasa a ser `UNIQUE`. Dos seeds distintas **pueden**
+producir el mismo ejercicio, y servirlo dos veces al mismo usuario es un defecto;
+con `INSERT OR IGNORE` el segundo se descarta solo y de forma atómica. El índice
+deja así de ser decoración y empieza a hacer el trabajo que el documento le
+atribuía.

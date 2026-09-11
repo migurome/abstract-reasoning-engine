@@ -167,6 +167,19 @@ export function getExercise(d: DatabaseSync, id: string): StoredExercise | null 
   return r === undefined ? null : rowToExercise(r as Record<string, unknown>);
 }
 
+/**
+ * ¿Existe ya un ejercicio con este contenido, venga de la seed que venga?
+ *
+ * El índice sobre `content_hash` llevaba desde la fase 5 escrito, creado y sin
+ * consultar: el doc 09 decía que el banco era «caché verificable por content_hash»
+ * y nada lo verificaba. Ahora la unicidad la impone la base y esto permite además
+ * contarlo, que es lo que hace medible el riesgo de repetir ejercicios.
+ */
+export function contentExists(d: DatabaseSync, contentHash: string): boolean {
+  const r = d.prepare('SELECT 1 AS x FROM exercises WHERE content_hash = ? LIMIT 1').get(contentHash);
+  return r !== undefined;
+}
+
 export function countExercises(d: DatabaseSync, familyId?: string): number {
   const r = familyId === undefined
     ? d.prepare("SELECT count(*) AS n FROM exercises WHERE status = 'published'").get()

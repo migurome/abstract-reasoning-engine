@@ -245,6 +245,21 @@ I42 es el más importante de los cuatro. Una hipótesis nueva en `H` que se apli
 de más no daría un error visible: volvería ambiguos ejercicios correctos, que es
 un fallo silencioso y caro.
 
+## 11.10 Hash de contenido y frontera cliente/servidor
+
+```
+I44  el hash de contenido devuelve 64 bits en 16 dígitos hexadecimales
+I45  es determinista y sensible a cualquier cambio de la entrada
+I46  no colisiona sobre 200.000 claves — por encima de donde uno de 32 bits
+     ya habría colisionado con probabilidad alta (se esperaban hacia 77.000)
+```
+
+Y en la capa web, sobre el saneado de lo que llega del navegador: que un valor
+negativo, infinito o absurdo no llegue a la base. No son tests de núcleo, pero
+protegen los datos con los que se entrenarán el IRT y el modelo de arranque en frío,
+así que valen tanto: un dato corrupto que parece bueno no produce ningún error, sólo
+un modelo peor del que nadie sospecha.
+
 ## 11.7 Cobertura objetivo
 
 | Módulo | Cobertura mínima | Tipo dominante |

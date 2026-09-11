@@ -10,7 +10,7 @@
  */
 
 import { GLYPH_ALPHABET, ROT_STEPS } from './lattices.js';
-import { hashString } from './rng.js';
+import { hash64 } from './hash.js';
 import type { Glyph, Item, Scene } from './scene.js';
 import { isVisible } from './scene.js';
 
@@ -160,7 +160,7 @@ export function canonicalKey(scene: Scene): string {
 
 /** Hash corto de la clave canónica, para índices y comparaciones rápidas. */
 export function sceneHash(scene: Scene): string {
-  return hashString(canonicalKey(scene)).toString(16).padStart(8, '0');
+  return hash64(canonicalKey(scene));
 }
 
 export function sameScene(a: Scene, b: Scene): boolean {

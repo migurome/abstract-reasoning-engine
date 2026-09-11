@@ -22,6 +22,7 @@ que la respuesta marcada es correcta y de que ninguna otra lo es.
 | — | Auditoría: 13 defectos corregidos (recorte, fuga de la clave, capas, R9) | ✅ |
 | 8 | Lectura de conjunto: `H` reconoce el movimiento del conjunto, no sólo el de cada elemento | ✅ |
 | — | Techo y variedad de las matrices: 4 canales biaxiales, 5ª lógica, rejillas conjuntistas | ✅ |
+| — | Hash de contenido de 64 bits con deduplicación real; saneado de la entrada del cliente | ✅ |
 | 8+ | MAP-Elites, IRT 2PL, correspondencia más allá del coste mínimo | pendiente |
 
 79 tests en verde: propiedades, gauntlet de generación, arquitectura y renderizado —
@@ -55,7 +56,7 @@ la causa resultó ser real —le faltaba variedad geométrica— no una puerta l
 ```bash
 npm install
 npm run dev                # aplicación web en http://localhost:3000
-npm test                   # suite del motor (54 tests)
+npm test                   # motor + frontera web (88 tests)
 npm run typecheck          # motor + aplicación web
 npm run build              # build de producción
 

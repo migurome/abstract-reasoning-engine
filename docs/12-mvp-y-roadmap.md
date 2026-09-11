@@ -205,6 +205,22 @@ tono en blanco los cinco niveles de relleno se pintan idénticos. Dos opciones q
 el relleno eran iguales en pantalla. Corregido en `canonItem`, donde el interior de una figura pasa
 a depender de tres condiciones simétricas en vez de dos.
 
+### Frontera cliente/servidor y hash de contenido
+
+Dos deudas que la auditoría nombró y dejó abiertas, cerradas ahora:
+
+- **`content_hash` de 32 bits** para una promesa de generación ilimitada. Pasa a 64
+  (doc 09.8), y el índice a `UNIQUE`, de modo que dos seeds que produjeran el mismo
+  ejercicio ya no lo publican dos veces. El hash que siembra el PRNG se queda en 32
+  bits y separado: cambiarlo alteraría todos los ejercicios existentes.
+- **Datos del cliente sin validar.** `latencyMs` y `nChanges` son exactamente las
+  variables que alimentarán el IRT y el modelo de arranque en frío. Un valor
+  negativo, infinito o absurdo no produce ningún error: se guarda, contamina la
+  mediana, y el modelo que salga de ahí será peor sin que nada avise. Es el dato
+  corrupto más caro, el que parece bueno. Ahora hay topes explícitos, y la lista de
+  exclusión —que CONSTRUYE la consulta SQL— tiene un máximo, porque sin él era el
+  navegador quien decidía el tamaño de la consulta que ejecuta el servidor.
+
 ### Fase 9+ · Evolución
 
 | Fase | Contenido |
@@ -234,7 +250,12 @@ a depender de tres condiciones simétricas en vez de dos.
 
 ## 12.4 Qué queda deliberadamente fuera del MVP
 
-- Autenticación real (basta sesión anónima con `session_id`).
+- Autenticación real (basta sesión anónima con `session_id`). **Con una consecuencia
+  que conviene tener escrita**: `userKey` llega del navegador sin autenticar, así que
+  cualquiera puede enviar la de otro y envenenar su habilidad estimada. Se valida la
+  FORMA —identificador opaco y acotado— pero la identidad real exige autenticación.
+  Hasta entonces, los datos sirven para calibrar el banco, no para certificar a nadie,
+  y el doc 08 no debe apoyarse en ellos para nada individual.
 - Adaptatividad (los ítems se sirven por dificultad a priori).
 - Cualquier modelo entrenado (no hay datos todavía; entrenar sería ficción).
 - Familias `missing_middle` y `odd_one_out` (alto riesgo de ambigüedad; requieren el validador ya

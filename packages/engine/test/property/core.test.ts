@@ -7,7 +7,8 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 
-import { makeRng } from '../../src/core/rng.js';
+import { hashString, makeRng } from '../../src/core/rng.js';
+import { hash64 } from '../../src/core/hash.js';
 import { applyBoundary, cyclicDistance, GLYPH_ALPHABET, ROT_STEPS } from '../../src/core/lattices.js';
 import { canonicalKey, canonicalRotation, rotationOrder, canonicalJson } from '../../src/core/canonical.js';
 import { makeItem, type Glyph, type Item, type Scene } from '../../src/core/scene.js';
@@ -305,5 +306,41 @@ describe('canonicalización · regresión de simetría especular', () => {
   it('en una figura sin eje de simetría, flip se conserva', () => {
     const arrow: Glyph = { kind: 'arrow' };
     expect(key(arrow, 3, 0)).not.toBe(key(arrow, 3, 1));
+  });
+});
+
+/**
+ * El hash de contenido sostiene el principio P4: el banco es una caché verificable.
+ * Con 32 bits la paradoja del cumpleaños situaba las colisiones hacia los 77.000
+ * ítems, y el sistema promete generación prácticamente ilimitada.
+ */
+describe('hash de contenido', () => {
+  it('I44 · devuelve 64 bits en 16 dígitos hexadecimales', () => {
+    fc.assert(fc.property(fc.string(), (s) => {
+      const h = hash64(s);
+      expect(h).toMatch(/^[0-9a-f]{16}$/);
+    }), { numRuns: 200 });
+  });
+
+  it('I45 · es determinista y sensible a cualquier cambio', () => {
+    fc.assert(fc.property(fc.string({ minLength: 1 }), (s) => {
+      expect(hash64(s)).toBe(hash64(s));
+      expect(hash64(s)).not.toBe(hash64(`${s}.`));
+    }), { numRuns: 300 });
+  });
+
+  it('I46 · no colisiona sobre el volumen que el banco va a manejar', () => {
+    // 200.000 claves: por encima del punto donde un hash de 32 bits ya habría
+    // colisionado con probabilidad alta (se esperaban colisiones hacia 77.000).
+    const seen = new Set<string>();
+    for (let i = 0; i < 200_000; i++) seen.add(hash64(`ejercicio:${i}:0.3.0`));
+    expect(seen.size).toBe(200_000);
+  });
+
+  it('no se confunde con el hash que siembra el PRNG', () => {
+    // Son funciones distintas a propósito: `hashString` no puede cambiar sin
+    // alterar todos los ejercicios existentes, y por eso no puede crecer a 64 bits.
+    expect(hash64('x')).not.toBe(hashString('x').toString(16));
+    expect(hash64('x').length).toBe(16);
   });
 });

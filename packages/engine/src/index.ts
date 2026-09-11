@@ -3,6 +3,7 @@ export * from './core/rng.js';
 export * from './core/lattices.js';
 export * from './core/scene.js';
 export * from './core/canonical.js';
+export * from './core/hash.js';
 export * from './core/channels.js';
 export * from './core/matching.js';
 export * from './core/result.js';
