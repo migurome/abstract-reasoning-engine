@@ -55,8 +55,14 @@ CREATE TABLE exercises (
   difficulty_prior real   NOT NULL,         -- d_struct, 0..10
   rule_signature  text    NOT NULL,         -- firma de la COMBINACIÓN de operadores
   n_rules         smallint NOT NULL,
-  mdl_min         real    NOT NULL,         -- L_min (la explicación más simple)
-  mdl_intended    real    NOT NULL,         -- L(programa del generador)
+  -- Las cuatro magnitudes MDL. Sólo son comparables DOS A DOS, y confundirlas
+  -- costó una interfaz que invitaba a comparar 7,8 con 13,8 como si midieran lo
+  -- mismo: el solver cobra los ~9 canales, incluidos los constantes que forman el
+  -- fondo; el generador sólo las reglas que escribió.
+  mdl_min             real NOT NULL,   -- solver, TODO incluido el fondo
+  mdl_intended        real NOT NULL,   -- generador, con la escena semilla
+  mdl_active_min      real NOT NULL,   -- solver, SÓLO las reglas   ─┐ comparables
+  mdl_intended_rules  real NOT NULL,   -- generador, SÓLO las reglas ─┘ entre sí
   visual_complexity real  NOT NULL,
   -- ── ciclo de vida ─────────────────────────────────────────────────
   status          text    NOT NULL DEFAULT 'draft',

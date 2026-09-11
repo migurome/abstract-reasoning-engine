@@ -22,6 +22,18 @@ export type SceneChannel = (typeof SCENE_CHANNELS)[number];
 
 export type Channel = ItemChannel | SceneChannel;
 
+/**
+ * Tamaño del retículo del canal `count`.
+ *
+ * Estaba escrito a mano como `16` en los distractores y en la matriz de
+ * eliminación, mientras el solver usaba `maxCount + 3`: tres nociones distintas
+ * del mismo retículo en las tres vías —generar, validar y resolver— que la
+ * arquitectura se propone mantener sincronizadas. Hoy no divergen porque
+ * `COUNT_DELTA` usa `boundary: 'fail'` y el tamaño sólo acota; con una regla de
+ * conteo cíclica las tres darían resultados distintos sin avisar.
+ */
+export const COUNT_SIZE = 16;
+
 export function isItemChannel(c: Channel): c is ItemChannel {
   return (ITEM_CHANNELS as readonly string[]).includes(c);
 }

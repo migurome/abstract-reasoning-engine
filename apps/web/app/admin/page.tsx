@@ -58,6 +58,11 @@ export default function AdminPage() {
           ? [{ text: `${prog.ternary.op} @${prog.ternary.axis} (posiciones ocupadas)` }]
           : prog.bindings.map((b) => ({ text: `${b.op}(${b.channel}) @${b.axis} ${paramText(b.params)}` }));
         const stats = itemStats(d, x.id, options.length);
+        // `rPbis === null` significa «todavía no se puede saber» (pocos intentos, o
+        // todos los que respondieron tenían la misma habilidad). No es lo mismo que
+        // discriminación baja, y confundirlos manda al revisor a buscar un defecto
+        // que no existe.
+        const lowDiscrimination = stats.n >= 5 && stats.rPbis !== null && stats.rPbis < 0.1;
         const revs = reviewsFor(d, x.id);
 
         return (
@@ -128,22 +133,37 @@ export default function AdminPage() {
                 <h3>Métricas</h3>
                 <table className="metrics">
                   <tbody>
-                    <tr><td>MDL mínimo (lectura más simple)</td><td>{x.mdlMin.toFixed(1)}</td></tr>
-                    <tr><td>MDL del generador</td><td>{x.mdlIntended.toFixed(1)}</td></tr>
+                    <tr><td>Reglas del generador</td><td>{x.mdlIntendedRules.toFixed(1)}</td></tr>
+                    <tr>
+                      <td>Reglas de la lectura más simple</td>
+                      <td style={{ color: x.mdlActiveMin < x.mdlIntendedRules - 0.01 ? 'var(--warn)' : undefined }}>
+                        {x.mdlActiveMin.toFixed(1)}
+                      </td>
+                    </tr>
+                    <tr><td className="small">MDL total, fondo incluido (solver · generador)</td><td className="small">{x.mdlMin.toFixed(1)} · {x.mdlIntended.toFixed(1)}</td></tr>
                     <tr><td>Complejidad visual</td><td>{x.visualComplexity.toFixed(1)}</td></tr>
                     <tr><td>Firma de reglas</td><td className="mono">{x.ruleSignature}</td></tr>
                     <tr><td>Intentos registrados</td><td>{stats.n}</td></tr>
                     <tr><td>Aciertos</td><td>{stats.n === 0 ? '—' : `${(stats.pCorrect * 100).toFixed(0)} %`}</td></tr>
                     <tr>
                       <td>Discriminación (r con habilidad)</td>
-                      <td style={{ color: stats.n >= 5 && stats.rPbis < 0.1 ? 'var(--bad)' : undefined }}>
-                        {stats.n < 5 ? '—' : stats.rPbis.toFixed(2)}
+                      <td style={{ color: lowDiscrimination ? 'var(--bad)' : undefined }}>
+                        {stats.rPbis === null ? '—' : stats.rPbis.toFixed(2)}
                       </td>
                     </tr>
                     <tr><td>Reparto de respuestas</td><td className="mono">{stats.optionCounts.join('·')}</td></tr>
+                    <tr><td>Tiempo mediano</td><td>{stats.n === 0 ? '—' : `${(stats.medianMs / 1000).toFixed(1)} s`}</td></tr>
+                    <tr><td>Tasa de abandono</td><td>{stats.n === 0 ? '—' : `${(stats.abandonRate * 100).toFixed(0)} %`}</td></tr>
                   </tbody>
                 </table>
-                {stats.n >= 5 && stats.rPbis < 0.1 && (
+                {x.mdlActiveMin < x.mdlIntendedRules - 0.01 && (
+                  <p className="small" style={{ color: 'var(--warn)', marginTop: 8 }}>
+                    Existe una lectura más simple que la que se construyó: el ítem se resuelve con
+                    menos lógica de la prevista. No es un error —la clave sigue siendo única— pero
+                    su dificultad real es menor que la que sugiere el ADN.
+                  </p>
+                )}
+                {lowDiscrimination && (
                   <p className="small" style={{ color: 'var(--bad)', marginTop: 8 }}>
                     Discriminación baja: los usuarios fuertes no aciertan más que los débiles. Es la
                     firma empírica de un ítem con doble solución o con una pista superficial.

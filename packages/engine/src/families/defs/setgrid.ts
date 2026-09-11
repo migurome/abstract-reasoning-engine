@@ -23,7 +23,7 @@
  */
 
 import { fail, ok, type Result } from '../../core/result.js';
-import { makeItem, type Item, type Scene } from '../../core/scene.js';
+import { sceneFromSlots, type Scene } from '../../core/scene.js';
 import { canonicalKey } from '../../core/canonical.js';
 import { getTernary, slotsOf } from '../../rules/ternary.js';
 import type { RuleProgram } from '../../rules/types.js';
@@ -33,19 +33,6 @@ const ROWS = 3;
 const COLS = 3;
 
 const ROW_LANES: readonly (readonly number[])[] = [[0, 1, 2], [3, 4, 5], [6, 7, 8]];
-
-/** Reconstruye una celda a partir del conjunto de posiciones ocupadas. */
-export function sceneFromSlots(model: Scene, slots: Iterable<number>, tag: string): Scene {
-  const proto = model.items[0];
-  const items: Item[] = [...slots]
-    .sort((a, b) => a - b)
-    .map((slot, i) =>
-      proto === undefined
-        ? makeItem(`${tag}-${i}`, { kind: 'dot' }, slot)
-        : { ...proto, id: `${tag}-${i}`, slot },
-    );
-  return { ...model, items };
-}
 
 export function makeSetGrid(): Family {
   return {
@@ -63,6 +50,7 @@ export function makeSetGrid(): Family {
     // Tres demostraciones independientes de la misma relación, no una estructura
     // que evoluciona: que una celda se repita entre filas no pierde información.
     independentLanes: true,
+    programKind: 'ternary',
 
     lanes: (axis) => (axis === 'row' ? ROW_LANES : []),
 

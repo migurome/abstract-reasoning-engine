@@ -18,7 +18,7 @@ import { sceneCount } from '../../core/channels.js';
 import { makeItem, occupiedSlots, slotCount } from '../../core/scene.js';
 import type { Item, Scene } from '../../core/scene.js';
 import type { Binding, Ctx, Params, RuleOperator } from '../types.js';
-import { selectorText } from '../types.js';
+import { selectorText, sentence } from '../types.js';
 import { PROGRESSION } from './arith.js';
 
 /** Huecos libres del layout, en orden determinista. */
@@ -86,6 +86,6 @@ export const COUNT_DELTA: RuleOperator = {
     const d = typeof params['delta'] === 'number' ? params['delta'] : 0;
     const n = Math.abs(d);
     const verb = d > 0 ? 'aparece' : 'desaparece';
-    return `En cada casilla ${verb}${n > 1 ? 'n' : ''} ${n} elemento${n > 1 ? 's' : ''} (${selectorText(selector)}).`;
+    return sentence(`en cada casilla ${verb}${n > 1 ? 'n' : ''} ${n} elemento${n > 1 ? 's' : ''} (${selectorText(selector)}).`);
   },
 };

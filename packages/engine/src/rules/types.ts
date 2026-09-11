@@ -197,6 +197,40 @@ export function selectorText(sel: Selector): string {
   }
 }
 
+/**
+ * Concordancia gramatical de los textos de derivación.
+ *
+ * La derivación es la promesa central del producto —demostrar por qué una
+ * respuesta es correcta— así que un texto mal construido no es un detalle
+ * cosmético: es el producto saliendo mal. Había tres fallos, todos visibles en
+ * `/practice` tras contestar:
+ *
+ *   «todos los elementos GIRA 90°»            sujeto plural, verbo singular
+ *   «el tamaño DE EL elemento de la posición»  falta la contracción «del»
+ *   mayúscula inicial inconsistente entre operadores
+ *
+ * Se resuelven aquí, en un solo sitio, en vez de en cada `describe`.
+ */
+export function selectorIsPlural(sel: Selector): boolean {
+  return sel.kind === 'all' || sel.kind === 'glyph';
+}
+
+/** Verbo concordado con el sujeto del selector: `agree(sel, 'gira', 'giran')`. */
+export function agree(sel: Selector, singular: string, plural: string): string {
+  return selectorIsPlural(sel) ? plural : singular;
+}
+
+/** Complemento «de …» con la contracción obligatoria: «del elemento», no «de el». */
+export function ofSelector(sel: Selector): string {
+  const t = selectorText(sel);
+  return t.startsWith('el ') ? `del ${t.slice(3)}` : `de ${t}`;
+}
+
+/** Primera letra en mayúscula: las derivaciones se muestran como frases sueltas. */
+export function sentence(text: string): string {
+  return text.length === 0 ? text : text[0]!.toUpperCase() + text.slice(1);
+}
+
 /** Coste MDL de un binding completo (doc 03.3). */
 export function bindingCost(op: RuleOperator, b: Binding): number {
   return op.cost(b.params) + SELECTOR_COST[b.selector.kind] + AXIS_COST[b.axis];

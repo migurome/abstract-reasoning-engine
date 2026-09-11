@@ -18,6 +18,7 @@ import { fail, ok } from '../core/result.js';
 import type { Result } from '../core/result.js';
 import type { Item, Scene } from '../core/scene.js';
 import { getOperator } from './registry.js';
+import { getTernary } from './ternary.js';
 import type { Axis, Binding, Ctx, RuleProgram } from './types.js';
 import { bindingCost, resolveSelector } from './types.js';
 
@@ -148,9 +149,34 @@ export function programExplainsAll(
   return true;
 }
 
-/** Longitud de descripción (MDL) del programa completo (doc 03.3). */
+/**
+ * Longitud de descripción (MDL) del programa completo (doc 03.3).
+ *
+ * CUIDADO AL COMPARARLO con `mdlMin` del solver: **no están en la misma escala**, y
+ * durante un tiempo la interfaz los mostró uno al lado del otro invitando a
+ * hacerlo. El solver cobra TODOS los canales, incluidos los ~8 constantes que
+ * forman el fondo; aquí sólo se cobran las reglas que el generador escribió, más
+ * la escena semilla. Medido sobre 30 ejercicios por familia, `programCost` daba
+ * 7,8 frente a 13,8 del solver en `series`, y 2,3 frente a 13,4 en `setgrid`: la
+ * comparación que un lector haría de forma natural salía mal en el 100 % de los
+ * casos, y no porque nada fallase.
+ *
+ * La magnitud comparable es `programRuleCost` contra `mdlActiveMin`: las dos miden
+ * las reglas y ninguna el fondo.
+ */
 export function programCost(program: RuleProgram): number {
-  const bindings = program.bindings.reduce((acc, b) => acc + bindingCost(getOperator(b.op), b), 0);
   const glyphKinds = new Set(program.seedScene.items.map((i) => i.glyph.kind)).size;
-  return bindings + 0.5 * program.seedScene.items.length + 0.25 * glyphKinds;
+  return programRuleCost(program) + 0.5 * program.seedScene.items.length + 0.25 * glyphKinds;
+}
+
+/**
+ * Coste de las REGLAS del programa, sin la escena semilla.
+ *
+ * Es la magnitud homóloga de `mdlActiveMin` (doc 06.2): las dos describen lo que
+ * hay que descubrir, ninguna el decorado. Comparar estas dos sí responde a la
+ * pregunta que importa — ¿existe una lectura más simple que la que se construyó?
+ */
+export function programRuleCost(program: RuleProgram): number {
+  if (program.ternary !== undefined) return getTernary(program.ternary.op).cost;
+  return program.bindings.reduce((acc, b) => acc + bindingCost(getOperator(b.op), b), 0);
 }

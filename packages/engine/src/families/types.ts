@@ -57,6 +57,20 @@ export interface Family {
    */
   readonly independentLanes?: boolean;
 
+  /**
+   * Qué CLASE de programa necesita esta familia.
+   *
+   * `serial`: las reglas se aplican a lo largo del carril, `celda[i+1] = f(celda[i])`.
+   * `ternary`: la tercera celda del carril se deriva de las dos primeras, que son
+   * datos libres (doc 03.4).
+   *
+   * Lo declara la familia y no lo decide el generador. Antes el generador hacía
+   * `family.id === 'setgrid'`, lo que rompía el criterio de éxito del doc 04.4:
+   * añadir una familia no debe obligar a tocar el núcleo. Con esto, una segunda
+   * familia conjuntista funciona sin editar una sola línea fuera de `families/`.
+   */
+  readonly programKind?: 'serial' | 'ternary';
+
   /** Carriles del eje: cada uno, una lista ordenada de índices de celda. */
   lanes(axis: Axis): readonly (readonly number[])[];
 

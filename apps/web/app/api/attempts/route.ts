@@ -14,6 +14,9 @@ import { errorLabelOf, reveal } from '../../../lib/bank.js';
 
 export const dynamic = 'force-dynamic';
 
+/** Tope del formato EPSO. El cliente no decide cuántas opciones hay. */
+const MAX_OPTIONS = 5;
+
 interface Body {
   userKey?: string;
   sessionId?: string;
@@ -31,7 +34,10 @@ export async function POST(req: Request): Promise<NextResponse> {
     return NextResponse.json({ error: 'exerciseId requerido' }, { status: 400 });
   }
 
-  const chosenIdx = typeof b.chosenIdx === 'number' ? b.chosenIdx : null;
+  const raw = typeof b.chosenIdx === 'number' ? b.chosenIdx : null;
+  // El índice viene del cliente: fuera de rango corrompería `optionCounts` en las
+  // estadísticas del ítem, que es la señal de diagnóstico de los distractores.
+  const chosenIdx = raw !== null && Number.isInteger(raw) && raw >= 0 && raw < MAX_OPTIONS ? raw : null;
   const abandoned = b.abandoned === true || chosenIdx === null;
 
   const r = reveal(b.exerciseId, chosenIdx ?? -1, 0, 0);
@@ -52,6 +58,25 @@ export async function POST(req: Request): Promise<NextResponse> {
     positionInSet: b.positionInSet ?? null,
     engineVersion: ENGINE_VERSION,
   });
+
+  // ABANDONAR NO ES CONTESTAR.
+  //
+  // `reveal` trae la clave y la derivación completa. Devolverlas en un abandono
+  // convertía la promesa de `lib/bank.ts` —«la respuesta correcta nunca sale hacia
+  // el cliente antes de que el usuario conteste»— en papel mojado: bastaba un POST
+  // con `abandoned: true` para obtener el `keyIndex` y las razones sin coste de Elo
+  // y de forma repetible, lo justo para volcar el banco entero.
+  //
+  // Se devuelve sólo lo que el cliente necesita para seguir: su habilidad. Quien
+  // abandona puede volver a intentar el ejercicio, que es el comportamiento
+  // deseable.
+  if (abandoned) {
+    return NextResponse.json({
+      abandoned: true,
+      theta: Math.round(theta),
+      expected: Number(expected.toFixed(3)),
+    });
+  }
 
   return NextResponse.json({ ...r, theta: Math.round(theta), expected: Number(expected.toFixed(3)) });
 }

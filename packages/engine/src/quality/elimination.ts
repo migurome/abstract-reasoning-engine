@@ -22,7 +22,7 @@
  * partir de la de arriba.
  */
 
-import { channelSize, getChannel, isItemChannel, sceneCount, type ItemChannel } from '../core/channels.js';
+import { COUNT_SIZE, channelSize, getChannel, isItemChannel, sceneCount, type ItemChannel } from '../core/channels.js';
 import { getOperator } from '../rules/registry.js';
 import type { Binding, RuleProgram, TernaryBinding } from '../rules/types.js';
 import { getTernary, setsEqual, slotsOf } from '../rules/ternary.js';
@@ -57,7 +57,7 @@ function expectedProjection(source: Scene, b: Binding, index: number): string | 
   const op = getOperator(b.op);
 
   if (b.channel === 'count') {
-    const next = op.step(sceneCount(source), index, b.params, 16);
+    const next = op.step(sceneCount(source), index, b.params, COUNT_SIZE);
     return next === null ? null : String(next);
   }
   if (!isItemChannel(b.channel)) return null;

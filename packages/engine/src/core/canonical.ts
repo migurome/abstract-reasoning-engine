@@ -33,6 +33,24 @@ export function rotationOrder(glyph: Glyph): number {
   }
 }
 
+/**
+ * ¿Admite el glifo relleno, o se dibuja sólo con trazo?
+ *
+ * `line`, `cross`, `arrow` y `arc` son trazos abiertos: el renderer los emite con
+ * `fill="none"`, así que el canal `fill` —y con él `tone` y `hatch`, que sólo se
+ * ven sobre el relleno— es INVISIBLE en ellos. Es el mismo tipo de invisibilidad
+ * que la de `rot` sobre un círculo o `sides` fuera de un polígono.
+ *
+ * Sin esto, dos opciones que sólo diferían en el relleno de un arco tenían claves
+ * canónicas distintas y píxeles idénticos: la puerta G4 las dejaba pasar y el
+ * usuario veía dos opciones iguales. Lo detectó el test I34 al comparar imágenes
+ * en vez de cadenas.
+ */
+export function isFillable(glyph: Glyph): boolean {
+  return glyph.kind !== 'line' && glyph.kind !== 'cross'
+    && glyph.kind !== 'arrow' && glyph.kind !== 'arc';
+}
+
 /** ¿Tiene el glifo un eje de simetría especular? Si lo tiene, `flip` es redundante. */
 export function isMirrorSymmetric(glyph: Glyph): boolean {
   return glyph.kind !== 'arrow' && glyph.kind !== 'arc';
@@ -84,7 +102,8 @@ function canonItem(item: Item): CanonItem {
 
   // Atributos que no se pueden observar deben anularse, o dos escenas
   // indistinguibles producirían claves distintas.
-  const fill = attrs.fill;
+  const fillable = isFillable(glyph);
+  const fill = fillable ? attrs.fill : 0;            // un trazo abierto no se rellena
   const tone = fill === 0 ? 0 : attrs.tone;          // sin relleno, el tono no se ve
   const hatch = fill === 0 || fill === 4 ? 0 : attrs.hatch; // ni vacío ni sólido muestran trama
   const n = glyph.kind === 'polygon' || glyph.kind === 'star' ? (glyph.n ?? 0) : 0;

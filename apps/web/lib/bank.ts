@@ -17,7 +17,7 @@ import {
 import { renderScene } from '@are/render';
 import { cellSizeFor, renderBoardRows, type CellDTO } from './board.js';
 import {
-  countExercises, getDb, getExercise, saveExercise, saveGenerationRun,
+  countBySignature, countExercises, getDb, getExercise, saveExercise, saveGenerationRun,
   type StoredExercise,
 } from '@are/persistence';
 import type { FamilyId, Scene } from '@are/engine';
@@ -95,6 +95,22 @@ function ruleRows(e: Exercise): Parameters<typeof saveExercise>[1]['rules'] {
   }));
 }
 
+/**
+ * ADN a guardar, sin las celdas libres de un programa conjuntista.
+ *
+ * `TernaryBinding.freeCells` lleva seis escenas completas que YA están en `board`:
+ * el programa de un ítem `setgrid` ocupaba 3.392 bytes frente a los ~600 de las
+ * demás familias, un 5,6x, para duplicar datos que nadie vuelve a leer. Y no hacían
+ * falta para el principio P4: la seed las regenera, porque `sampleSetProgram` es
+ * determinista.
+ */
+function programToSave(program: Exercise['program']): unknown {
+  if (program.ternary === undefined) return program;
+  const { freeCells, ...rest } = program.ternary;
+  void freeCells;
+  return { ...program, ternary: rest };
+}
+
 function toSaveInput(e: Exercise): Parameters<typeof saveExercise>[1] {
   return {
     id: `${e.engineVersion}:${e.seed}`,
@@ -102,7 +118,7 @@ function toSaveInput(e: Exercise): Parameters<typeof saveExercise>[1] {
     engineVersion: e.engineVersion,
     familyId: e.familyId,
     config: e.config,
-    program: e.program,
+    program: programToSave(e.program) as never,
     board: e.cells,
     visualRows: e.visualRows,
     unknownIndex: e.unknownIndex,
@@ -118,6 +134,8 @@ function toSaveInput(e: Exercise): Parameters<typeof saveExercise>[1] {
     nRules: e.program.ternary === undefined ? e.program.bindings.length : 1,
     mdlMin: Number.isFinite(e.solve.mdlMin) ? e.solve.mdlMin : 0,
     mdlIntended: e.mdlIntended,
+    mdlIntendedRules: e.mdlIntendedRules,
+    mdlActiveMin: Number.isFinite(e.solve.mdlActiveMin) ? e.solve.mdlActiveMin : 0,
     visualComplexity: e.quality.visualComplexity,
     rules: ruleRows(e),
   };
@@ -131,22 +149,60 @@ function toSaveInput(e: Exercise): Parameters<typeof saveExercise>[1] {
 const FAMILIES: FamilyId[] = ['series', 'grid2x2', 'grid3x3', 'analogy', 'setgrid'];
 const LEVELS = [2, 4, 6, 8, 10];
 
+/**
+ * Tope de sobreexposición (riesgo R9).
+ *
+ * Ninguna combinación de operadores debe acaparar el banco de su familia. Medido
+ * antes de existir este tope: en `grid3x3` una sola firma cubría el 30 % de los
+ * ítems. Un usuario que practique veinte matrices se encontraría la misma lógica
+ * en seis, y el banco pasaría a medir memoria de patrones en vez de razonamiento.
+ *
+ * El tope no se puede aplicar dentro del motor porque depende de lo que YA hay en
+ * el banco, que es estado, no una propiedad del ejercicio. Vive aquí, donde se
+ * decide qué se publica.
+ */
+const MAX_SIGNATURE_SHARE = 0.25;
+
+/** Cuántos ítems debería tener cada familia cuando el banco está completo. */
+function targetPerFamily(perCell: number): number {
+  return perCell * LEVELS.length;
+}
+
 export function ensureBank(perCell = 3): { created: number; total: number } {
   const d = getDb();
   const before = countExercises(d);
-  const target = perCell * LEVELS.length * FAMILIES.length;
-  if (before >= target * 0.6) return { created: 0, total: before };
+  const perFamily = targetPerFamily(perCell);
+  // El tope se calcula sobre el objetivo, no sobre lo ya guardado: si no, los
+  // primeros ítems de una familia vacía lo agotarían solos.
+  const capPerSignature = Math.max(2, Math.ceil(perFamily * MAX_SIGNATURE_SHARE));
+
+  let created = 0;
 
   for (const family of FAMILIES) {
+    // Reposición POR FAMILIA. El guardia global anterior (`total >= objetivo·0,6`)
+    // se cumplía con el banco viejo, así que al añadir una familia nueva no se
+    // sembraba nunca y había que borrar la base a mano.
+    if (countExercises(d, family) >= perFamily) continue;
+
     for (const difficulty of LEVELS) {
       const config: GenConfig = { ...DEFAULT_CONFIG, family, targetDifficulty: difficulty };
       const t0 = Date.now();
       const base = `bank-${family}-d${difficulty}`;
-      const { exercises, stats } = generateBatch(base, perCell, config);
 
-      for (const e of exercises) saveExercise(d, toSaveInput(e));
+      // Se genera de más y se elige con el tope: rechazar sin reponer dejaría
+      // huecos justo en los niveles donde una firma domina.
+      const { exercises, stats } = generateBatch(base, perCell * 4, config);
 
-      // La telemetría de rechazos se persiste: es el diagnóstico del generador.
+      let saved = 0;
+      for (const e of exercises) {
+        if (saved >= perCell) break;
+        const sig = ruleSignature(e);
+        if (countBySignature(d, family, sig) >= capPerSignature) continue;
+        saveExercise(d, toSaveInput(e));
+        saved += 1;
+        created += 1;
+      }
+
       saveGenerationRun(d, {
         baseSeed: base,
         config,

@@ -19,20 +19,22 @@ que la respuesta marcada es correcta y de que ninguna otra lo es.
 | 5 | Persistencia (SQLite), intentos con contexto, Elo adaptativo | ✅ |
 | 6 | Familias `grid 2×2`, `grid 3×3` y `analogy`; carriles; canales biaxiales | ✅ |
 | 7 | Operadores conjuntistas (`∪ ∩ △ ∖`) y familia `setgrid` | ✅ |
+| — | Auditoría: 13 defectos corregidos (recorte, fuga de la clave, capas, R9) | ✅ |
 | 8+ | MAP-Elites, IRT 2PL, correspondencia más allá del coste mínimo | pendiente |
 
-61 tests en verde: propiedades, gauntlet de generación y renderizado.
+74 tests en verde: propiedades, gauntlet de generación, arquitectura y renderizado —
+estos últimos comparando **imágenes**, no cadenas de SVG.
 
 Calibración medida sobre 400 ejercicios por familia — `r` es la correlación entre la dificultad
 pedida y la estimada:
 
 | Familia | Aceptación | r | Rango de dificultad |
 |---|---|---|---|
-| `series` | 34,6 % | 0,79 | 1–10 |
-| `grid 2×2` | 51,0 % | 0,70 | 2–10 |
-| `grid 3×3` | 40,8 % | 0,78 | 3–10 |
-| `analogy` | 26,8 % | 0,87 | 2–10 |
-| `setgrid` | 71,6 % | 0,83 | 6–9 |
+| `series` | 30,2 % | 0,72 | 1–10 |
+| `grid 2×2` | 48,8 % | 0,71 | 2–10 |
+| `grid 3×3` | 42,7 % | 0,77 | 3–10 |
+| `analogy` | 26,5 % | 0,88 | 2–10 |
+| `setgrid` | 72,3 % | 0,83 | 6–9 |
 
 Ninguna familia cubre la escala entera, y no es un defecto de calibración sino de formato. Una
 matriz sin regla de columna repite la primera columna en todas las filas, así que dos lógicas son
@@ -105,6 +107,14 @@ es un carril de seis; una matriz 3×3 son tres carriles de tres por filas más t
 una analogía son dos carriles de dos. El solver, los distractores y el evaluador de calidad
 trabajan contra carriles y no saben qué es una matriz. `analogy` se implementó sin tocar ninguno
 de los tres.
+
+Y algo que sólo se aprende midiendo: **una invariante que nadie comprueba no existe.** El doc
+de tests declaraba desde el principio que ningún elemento se dibuja fuera del lienzo; al escribir
+por fin ese test, el 10,7 % de las figuras se salía y el navegador las recortaba. Declaraba
+también que dos escenas distintas producen imágenes distinguibles, y se comprobaba comparando
+cadenas de SVG —más débil, y justo en la dirección peligrosa: dos cadenas distintas pueden pintar
+lo mismo. Al compararlas de verdad aparecieron tres defectos que el modelo simbólico no podía ver,
+entre ellos que el canal de relleno es invisible sobre una línea o un arco.
 
 Con un límite que conviene decir: la abstracción cubre las reglas que se aplican **a lo largo** de
 un carril. Los operadores conjuntistas no son de ésos —relacionan las tres celdas de un carril

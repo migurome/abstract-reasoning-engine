@@ -12,7 +12,7 @@ import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 
 import { allOperators, getOperator, inferenceOperators } from '../../src/rules/registry.js';
-import type { Params, RuleOperator } from '../../src/rules/types.js';
+import type { Params, RuleOperator, Selector } from '../../src/rules/types.js';
 import { makeRng } from '../../src/core/rng.js';
 import { makeItem, type Scene } from '../../src/core/scene.js';
 import { applyProgram, programExplainsAll } from '../../src/rules/apply.js';
@@ -306,5 +306,66 @@ describe('aplicación de programas', () => {
       };
       expect(() => applyProgram({ layout: ringSeed.layout, history: [ringSeed] }, p)).not.toThrow();
     }
+  });
+});
+
+/**
+ * La derivación es la promesa central del producto: demostrar por qué una
+ * respuesta es correcta. Un texto mal construido no es un detalle cosmético.
+ */
+describe('textos de derivación', () => {
+  const SELECTORS: Selector[] = [
+    { kind: 'all' },
+    { kind: 'glyph', glyph: 'triangle' },
+    { kind: 'slot', slot: 2 },
+    { kind: 'index', i: 0 },
+  ];
+
+  const CASES: readonly [string, string, Params][] = [
+    ['PROGRESSION', 'rot', { delta: 6, boundary: 'wrap' }],
+    ['PROGRESSION', 'slot', { delta: 1, boundary: 'wrap' }],
+    ['PROGRESSION', 'size', { delta: 1, boundary: 'fail' }],
+    ['PROGRESSION', 'fill', { delta: -1, boundary: 'fail' }],
+    ['ACCEL_PROG', 'rot', { delta0: 1, accel: 1, boundary: 'wrap' }],
+    ['CONST', 'tone', {}],
+    ['ALTERNATE', 'tone', { values: [2, 0] }],
+    ['CYCLE', 'fill', { values: [0, 4, 2] }],
+    ['DISTRIBUTE', 'tone', { values: [0, 1, 2] }],
+    ['COUNT_DELTA', 'count', { delta: 1 }],
+  ];
+
+  function allTexts(): string[] {
+    return CASES.flatMap(([op, ch, params]) =>
+      SELECTORS.map((sel) => getOperator(op as never).describe(params, ch as never, sel)),
+    );
+  }
+
+  it('nunca dicen «de el»: la contracción es obligatoria', () => {
+    const bad = allTexts().filter((t) => / de el /.test(t));
+    expect(bad).toEqual([]);
+  });
+
+  it('el verbo concuerda en número con el sujeto', () => {
+    // Con sujeto plural explícito («todos los elementos»), un verbo acabado en
+    // vocal sin «n» es una falta de concordancia.
+    const bad: string[] = [];
+    for (const [op, ch, params] of CASES) {
+      for (const sel of SELECTORS) {
+        const t = getOperator(op as never).describe(params, ch as never, sel);
+        const m = /^(Todos los elementos|Los elementos de tipo «[^»]+») (\S+)/.exec(t);
+        if (m !== null && !(m[2] as string).endsWith('n')) bad.push(`${op}/${ch}: ${t}`);
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+
+  it('empiezan por mayúscula y terminan en punto', () => {
+    const bad = allTexts().filter((t) => !/^[A-ZÁÉÍÓÚÑ]/.test(t) || !t.endsWith('.'));
+    expect(bad).toEqual([]);
+  });
+
+  it('no quedan huecos ni dobles espacios', () => {
+    const bad = allTexts().filter((t) => /\s{2,}|undefined|NaN/.test(t));
+    expect(bad).toEqual([]);
   });
 });

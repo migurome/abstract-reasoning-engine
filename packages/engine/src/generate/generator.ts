@@ -14,7 +14,7 @@ import { canonicalJson, canonicalKey, sceneHash } from '../core/canonical.js';
 import { hashString, makeRng } from '../core/rng.js';
 import { fail, ok, type RejectReason, type Result } from '../core/result.js';
 import type { Scene } from '../core/scene.js';
-import { programCost, programExplainsAll } from '../rules/apply.js';
+import { programCost, programRuleCost, programExplainsAll } from '../rules/apply.js';
 import { getOperator } from '../rules/registry.js';
 import { getTernary, ternaryHolds } from '../rules/ternary.js';
 import type { ErrorLabel, RuleProgram } from '../rules/types.js';
@@ -26,7 +26,7 @@ import { buildElimination } from '../quality/elimination.js';
 import { checkAnticues } from '../quality/anticue.js';
 import { evaluate, type QualityReport } from '../quality/score.js';
 import { duplicateOptions, solveBoard, type SolveReport } from '../solve/solver.js';
-import { sampleProgram, sampleSetProgram } from './sampler.js';
+import { sampleFor } from './sampler.js';
 
 export const ENGINE_VERSION = '0.3.0';
 
@@ -69,6 +69,8 @@ export interface Exercise {
   readonly quality: QualityReport;
   readonly solve: SolveReport;
   readonly mdlIntended: number;
+  /** Coste de las reglas del generador: la magnitud homóloga de `mdlActiveMin`. */
+  readonly mdlIntendedRules: number;
   readonly contentHash: string;
   readonly prompt: string;
 }
@@ -101,14 +103,12 @@ export function generate(seed: string, config: GenConfig = DEFAULT_CONFIG): Resu
   const rngShuffle = rng.derive('shuffle');
 
   // ── Programa y escena semilla ─────────────────────────────────────────────
-  // La familia decide la VÍA de muestreo. Un programa conjuntista no tiene semilla
-  // que propagar: sus celdas libres son datos, no consecuencia (doc 03.4).
-  const sampleCfg = {
+  // La familia decide la VÍA de muestreo declarando `programKind`; el generador no
+  // sabe qué familias existen. Un programa conjuntista no tiene semilla que
+  // propagar: sus celdas libres son datos, no consecuencia (doc 03.4).
+  const sampled = sampleFor(rngProgram, {
     family, targetDifficulty: config.targetDifficulty, maxItems: config.maxItems,
-  };
-  const sampled = family.id === 'setgrid'
-    ? sampleSetProgram(rngProgram, sampleCfg)
-    : sampleProgram(rngProgram, sampleCfg);
+  });
   if (sampled === null) return fail('NO_PROGRAM_FOUND');
   const program = sampled.program;
 
@@ -262,6 +262,7 @@ export function generate(seed: string, config: GenConfig = DEFAULT_CONFIG): Resu
     derivation: { reasons, whyNot },
     quality, solve,
     mdlIntended: programCost(program),
+    mdlIntendedRules: programRuleCost(program),
     contentHash,
     prompt: family.prompt(),
   });

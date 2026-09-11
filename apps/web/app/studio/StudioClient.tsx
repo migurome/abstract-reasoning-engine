@@ -195,8 +195,9 @@ export default function StudioClient() {
                 <tbody>
                   <tr><td>Veredicto de unicidad</td><td>{r.value.solve.verdict}</td></tr>
                   <tr><td>Opciones defendibles</td><td>{r.value.solve.defensible.length}</td></tr>
-                  <tr><td>MDL mínimo (lectura más simple)</td><td>{r.value.solve.mdlMin.toFixed(1)}</td></tr>
-                  <tr><td>MDL del generador</td><td>{r.value.mdlIntended.toFixed(1)}</td></tr>
+                  <tr><td>Reglas del generador</td><td>{r.value.mdlIntendedRules.toFixed(1)}</td></tr>
+                  <tr><td>Reglas de la lectura más simple</td><td>{r.value.solve.mdlActiveMin.toFixed(1)}</td></tr>
+                  <tr><td className="small">MDL total, fondo incluido (solver · generador)</td><td className="small">{r.value.solve.mdlMin.toFixed(1)} · {r.value.mdlIntended.toFixed(1)}</td></tr>
                   <tr><td>Coste de cada opción</td><td className="mono">{r.value.solve.costs.map((c) => (Number.isFinite(c) ? c.toFixed(0) : '∞')).join(' · ')}</td></tr>
                   <tr><td>Correspondencia ambigua</td><td>{r.value.solve.perceptuallyAmbiguous ? 'sí' : 'no'}</td></tr>
                   <tr><td>Lógicas efectivas</td><td>{r.value.quality.effectiveRules}</td></tr>
@@ -218,6 +219,11 @@ export default function StudioClient() {
                 «Coste de cada opción» es la longitud de descripción de la lectura más simple que
                 justificaría esa opción. La clave debe ser estrictamente la más barata; si otra
                 queda dentro del margen, el ejercicio se rechaza por ambiguo.
+              </p>
+              <p className="small">
+                Las dos primeras filas son comparables entre sí: ambas miden sólo las reglas. El MDL
+                total incluye además los ~8 canales constantes que forman el fondo, idénticos en
+                todos los ítems, y por eso sus dos cifras no se comparan con las de arriba.
               </p>
             </div>
           </div>

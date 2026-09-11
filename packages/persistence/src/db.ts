@@ -35,6 +35,8 @@ export interface StoredExercise {
   nRules: number;
   mdlMin: number;
   mdlIntended: number;
+  mdlIntendedRules: number;
+  mdlActiveMin: number;
   visualComplexity: number;
   elo: number;
   eloN: number;
@@ -85,6 +87,8 @@ export interface SaveExerciseInput {
   nRules: number;
   mdlMin: number;
   mdlIntended: number;
+  mdlIntendedRules: number;
+  mdlActiveMin: number;
   visualComplexity: number;
   rules: { bindingIdx: number; ruleId: string; channel: string; axis: string; params: unknown; eliminates: number[] }[];
 }
@@ -101,8 +105,9 @@ export function saveExercise(d: DatabaseSync, x: SaveExerciseInput): void {
       visual_rows, unknown_index, prompt, options,
       key_index, derivation, content_hash, quality_score, ambiguity_score,
       difficulty_prior, rule_signature, n_rules, mdl_min, mdl_intended,
+      mdl_intended_rules, mdl_active_min,
       visual_complexity, elo, elo_n, status, created_at
-    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,'published',?)
+    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,'published',?)
   `).run(
     x.id, x.seed, x.engineVersion, x.familyId,
     JSON.stringify(x.config), JSON.stringify(x.program),
@@ -111,7 +116,8 @@ export function saveExercise(d: DatabaseSync, x: SaveExerciseInput): void {
     JSON.stringify(x.options),
     x.keyIndex, JSON.stringify(x.derivation), x.contentHash,
     x.qualityScore, x.ambiguityScore, x.difficultyPrior, x.ruleSignature,
-    x.nRules, x.mdlMin, x.mdlIntended, x.visualComplexity, elo, now(),
+    x.nRules, x.mdlMin, x.mdlIntended, x.mdlIntendedRules, x.mdlActiveMin,
+    x.visualComplexity, elo, now(),
   );
 
   const ins = d.prepare(`
@@ -146,6 +152,8 @@ function rowToExercise(r: Record<string, unknown>): StoredExercise {
     nRules: Number(r['n_rules']),
     mdlMin: Number(r['mdl_min']),
     mdlIntended: Number(r['mdl_intended']),
+    mdlIntendedRules: Number(r['mdl_intended_rules']),
+    mdlActiveMin: Number(r['mdl_active_min']),
     visualComplexity: Number(r['visual_complexity']),
     elo: Number(r['elo']),
     eloN: Number(r['elo_n']),
@@ -159,8 +167,10 @@ export function getExercise(d: DatabaseSync, id: string): StoredExercise | null 
   return r === undefined ? null : rowToExercise(r as Record<string, unknown>);
 }
 
-export function countExercises(d: DatabaseSync): number {
-  const r = d.prepare("SELECT count(*) AS n FROM exercises WHERE status = 'published'").get();
+export function countExercises(d: DatabaseSync, familyId?: string): number {
+  const r = familyId === undefined
+    ? d.prepare("SELECT count(*) AS n FROM exercises WHERE status = 'published'").get()
+    : d.prepare("SELECT count(*) AS n FROM exercises WHERE status = 'published' AND family_id = ?").get(familyId);
   return Number((r as Record<string, unknown>)['n'] ?? 0);
 }
 
@@ -172,6 +182,15 @@ export function countExercises(d: DatabaseSync): number {
  *
  * `exclude` evita reexponer ítems ya vistos en la sesión (riesgo R9).
  */
+/**
+ * El ítem más informativo es el de dificultad más cercana a la habilidad estimada.
+ *
+ * El desempate es ALEATORIO a propósito. Sin él, el orden lo fijaba SQLite y era
+ * idéntico para dos usuarios con la misma habilidad; peor aún, los ítems con el
+ * mismo Elo se servían siempre en el mismo orden, así que unos acumulaban todos
+ * los intentos y otros no recibían ninguno — y un ítem que nunca se sirve nunca
+ * corrige su Elo inicial.
+ */
 export function pickForAbility(
   d: DatabaseSync, theta: number, exclude: readonly string[], limit = 1,
 ): StoredExercise[] {
@@ -180,7 +199,7 @@ export function pickForAbility(
     SELECT * FROM exercises
     WHERE status = 'published'
       ${exclude.length > 0 ? `AND id NOT IN (${placeholders})` : ''}
-    ORDER BY abs(elo - ?) ASC
+    ORDER BY abs(elo - ?) ASC, RANDOM()
     LIMIT ?`;
   const rows = d.prepare(sql).all(...exclude, theta, limit);
   return (rows as Record<string, unknown>[]).map(rowToExercise);
@@ -215,6 +234,52 @@ export function listForReview(d: DatabaseSync, limit = 50): StoredExercise[] {
     ORDER BY rk ASC, quality_score ASC, ambiguity_score DESC
     LIMIT ?`).all(limit);
   return (rows as Record<string, unknown>[]).map(rowToExercise);
+}
+
+/**
+ * Reparto del banco por firma de reglas: la medida del riesgo R9 (sobreexposición).
+ *
+ * `rule_signature` se escribía y se indexaba desde la fase 5 y **no se consultaba
+ * nunca**, así que el riesgo se daba por mitigado sin medirlo. Al medirlo resultó
+ * ser grande: en `grid3x3` una sola firma cubría el 30 % del banco y sólo había 26
+ * firmas distintas en 200 ítems; en `setgrid` sólo existen cuatro firmas posibles,
+ * una por operador.
+ *
+ * Importa porque un usuario que practique veinte matrices se encontrará la misma
+ * lógica en seis de ellas, y entonces el banco mide memoria de patrones en vez de
+ * razonamiento.
+ */
+export interface SignatureShare {
+  readonly familyId: string;
+  readonly signature: string;
+  readonly n: number;
+  readonly share: number;
+}
+
+export function signatureShares(d: DatabaseSync, familyId?: string): SignatureShare[] {
+  const rows = d.prepare(`
+    SELECT family_id, rule_signature, COUNT(*) AS n,
+           COUNT(*) * 1.0 / SUM(COUNT(*)) OVER (PARTITION BY family_id) AS share
+    FROM exercises
+    WHERE status = 'published' ${familyId === undefined ? '' : 'AND family_id = ?'}
+    GROUP BY family_id, rule_signature
+    ORDER BY family_id, n DESC`).all(...(familyId === undefined ? [] : [familyId]));
+
+  return (rows as Record<string, unknown>[]).map((r) => ({
+    familyId: r['family_id'] as string,
+    signature: r['rule_signature'] as string,
+    n: Number(r['n']),
+    share: Number(r['share']),
+  }));
+}
+
+/** Cuántos ítems publicados comparten ya esta firma dentro de su familia. */
+export function countBySignature(d: DatabaseSync, familyId: string, signature: string): number {
+  const r = d.prepare(`
+    SELECT COUNT(*) AS n FROM exercises
+    WHERE status = 'published' AND family_id = ? AND rule_signature = ?`)
+    .get(familyId, signature) as Record<string, unknown> | undefined;
+  return r === undefined ? 0 : Number(r['n']);
 }
 
 // ─── Habilidad y Elo ────────────────────────────────────────────────────────
@@ -311,7 +376,8 @@ export interface ItemStats {
   abandonRate: number;
   /** Correlación acierto-habilidad: proxy de discriminación. Baja o negativa
    *  es la firma empírica de un ítem defectuoso. */
-  rPbis: number;
+  /** `null` = aún no se puede saber (pocos intentos, o todos con la misma habilidad). */
+  rPbis: number | null;
   optionCounts: number[];
 }
 
@@ -342,9 +408,9 @@ export function itemStats(d: DatabaseSync, exerciseId: string, nOptions = 5): It
   };
 }
 
-function pearson(xs: readonly number[], ys: readonly number[]): number {
+function pearson(xs: readonly number[], ys: readonly number[]): number | null {
   const n = xs.length;
-  if (n < 3) return 0;
+  if (n < 3) return null;
   const mx = xs.reduce((a, b) => a + b, 0) / n;
   const my = ys.reduce((a, b) => a + b, 0) / n;
   let num = 0, dx = 0, dy = 0;
@@ -354,7 +420,12 @@ function pearson(xs: readonly number[], ys: readonly number[]): number {
     num += a * b; dx += a * a; dy += b * b;
   }
   const den = Math.sqrt(dx * dy);
-  return den === 0 ? 0 : num / den;
+  // Varianza nula significa SIN INFORMACIÓN, no discriminación nula. Devolver 0
+  // hacía que el panel de revisión acusara de «doble solución» a cualquier ítem
+  // contestado por cinco usuarios nuevos, que tienen todos la misma habilidad
+  // inicial. Es una acusación falsa que manda al revisor a buscar un defecto
+  // inexistente, y `null` es la única respuesta honesta.
+  return den === 0 ? null : num / den;
 }
 
 /** Distribución de errores por etiqueta: base del diagnóstico personalizado. */

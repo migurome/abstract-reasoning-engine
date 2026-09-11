@@ -18,7 +18,7 @@
  */
 
 import type { Params, Perturbation, RuleOperator } from '../types.js';
-import { channelText, selectorText } from '../types.js';
+import { channelText, ofSelector, sentence } from '../types.js';
 
 function defined(values: readonly (number | null)[]): number[] {
   return values.filter((v): v is number => v !== null);
@@ -102,6 +102,6 @@ export const DISTRIBUTE: RuleOperator = {
 
   describe(params, channel, selector) {
     const n = list(params, 'values').length;
-    return `${channelText(channel)} de ${selectorText(selector)} toma ${n} valores distintos, y cada uno aparece exactamente una vez en cada fila y en cada columna.`;
+    return sentence(`${channelText(channel)} ${ofSelector(selector)} toma ${n} valores distintos, y cada uno aparece exactamente una vez en cada fila y en cada columna.`);
   },
 };

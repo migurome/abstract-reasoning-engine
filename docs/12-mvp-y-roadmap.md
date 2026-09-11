@@ -105,6 +105,50 @@ todos documentados donde corresponde:
 
 Ninguno se habría encontrado leyendo el código: los tres aparecieron midiendo por familia.
 
+### Auditoría posterior a la fase 7
+
+Una revisión sistemática del sistema, verificando cada sospecha contra el código en vez de
+afirmarla, encontró catorce problemas. Se corrigieron trece; el decimocuarto —modelar
+`program.ternary` como unión discriminada en vez de campo opcional, hoy 23 ramas en 10
+ficheros— se deja porque el rendimiento decrece y no afecta a ningún comportamiento.
+
+Los tres graves, por orden de impacto sobre el usuario:
+
+| # | Problema | Medida |
+|---|---|---|
+| 1 | Figuras recortadas por el lienzo | 10,7 % de las escenas, 51 % en layout `row`, hasta un 24 % del ancho cortado → **0 %** |
+| 2 | La clave se obtenía sin contestar, con `abandoned: true`, sin coste de Elo y de forma repetible | cerrado; demostrado antes y después contra el servidor |
+| 3 | Tres fallos de concordancia en los textos de derivación («todos los elementos **gira**», «de el elemento») | corregidos en un solo sitio, con tests |
+
+Y los de diseño, todos con su corrección:
+
+- **Dos roturas de capa** que invalidaban el criterio del doc 04.4: los distractores importaban de
+  `families/defs/setgrid.js` y el generador ramificaba sobre `family.id === 'setgrid'`. Ahora la
+  familia declara `programKind` y `sceneFromSlots` vive en el núcleo. Hay tests de arquitectura
+  que lo vigilan: un criterio que nadie comprueba se erosiona solo, y éste se había erosionado.
+- **`mdl_intended` y `mdl_min` en escalas distintas**, mostrados juntos en la interfaz. Se añade
+  el par realmente comparable (`mdl_intended_rules` / `mdl_active_min`) y se etiqueta el resto.
+- **R9 (sobreexposición) declarado y no mitigado**: `rule_signature` se escribía, se indexaba y no
+  se consultaba nunca. Medido, una sola firma cubría el 30 % de `grid3x3`. Hay tope del 25 % por
+  familia al sembrar; la firma mayor baja al 27 % con 15 ítems, que es el tope.
+- **`ensureBank` no reponía por familia**: al añadir la quinta, el guardia global se cumplía con
+  el banco viejo y no se sembraba nunca. Obligaba a borrar la base a mano.
+- **Alarma falsa de discriminación**: `pearson` devolvía 0 con varianza nula, y el panel acusaba
+  de «doble solución» a cualquier ítem respondido por cinco usuarios nuevos. Ahora devuelve
+  `null`: no saber no es lo mismo que saber que no.
+- **Exposición determinista**: `pickForAbility` sin desempate aleatorio servía siempre los mismos
+  ítems, y uno que nunca se sirve nunca corrige su Elo inicial.
+- **Cola de revisión ciega a una familia entera**: ordenada por calidad ascendente, los ítems
+  conjuntistas (95 casi sin varianza) no aparecían jamás. Que una familia puntúe alto no prueba
+  que esté bien, sólo que las penalizaciones no la discriminan.
+- Tres nociones del tamaño del canal `count`, `freeCells` duplicando el tablero en el ADN (5,6x)
+  y métricas calculadas sin mostrar.
+
+Una nota sobre el método, porque se repitió tres veces: **de las catorce sospechas iniciales, dos
+eran falsas** (el arranque en frío del Elo sí usa la dificultad a priori; `anticue.ok` sí se usa,
+en `select.ts`) y dos mediciones intermedias fueron inválidas antes de dar un número fiable.
+Verificar contra el código antes de afirmar no es una formalidad.
+
 ### Fase 8+ · Evolución
 
 | Fase | Contenido |

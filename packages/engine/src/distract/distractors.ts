@@ -13,15 +13,14 @@
  */
 
 import { canonicalKey } from '../core/canonical.js';
-import { channelSize, getChannel, isItemChannel, sceneCount, setChannel, type ItemChannel } from '../core/channels.js';
+import { COUNT_SIZE, channelSize, getChannel, isItemChannel, sceneCount, setChannel, type ItemChannel } from '../core/channels.js';
 import { sceneDistance } from '../core/matching.js';
 import type { Rng } from '../core/rng.js';
-import { slotCount, type Item, type Scene } from '../core/scene.js';
+import { sceneFromSlots, slotCount, type Item, type Scene } from '../core/scene.js';
 import { getOperator } from '../rules/registry.js';
 import { resolveSelector, type Binding, type ErrorLabel } from '../rules/types.js';
 import type { RuleProgram } from '../rules/types.js';
 import { laneToUnknown, type Family } from '../families/types.js';
-import { sceneFromSlots } from '../families/defs/setgrid.js';
 import { getTernary, slotsOf, ternaryOperators } from '../rules/ternary.js';
 import { predecessorFor } from '../quality/elimination.js';
 
@@ -59,7 +58,7 @@ function stepBinding(base: Scene, source: Scene, binding: Binding, index: number
   const op = getOperator(binding.op);
 
   if (binding.channel === 'count') {
-    const target = op.step(sceneCount(source), index, binding.params, 16);
+    const target = op.step(sceneCount(source), index, binding.params, COUNT_SIZE);
     if (target === null) return null;
     const delta = target - sceneCount(base);
     if (delta === 0) return base;

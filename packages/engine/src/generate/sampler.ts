@@ -21,7 +21,7 @@ import type { Rng } from '../core/rng.js';
 import { makeItem, slotCount, type Glyph, type Item, type Layout, type Scene } from '../core/scene.js';
 import type { Axis, Binding, OperatorId, Params, RuleProgram } from '../rules/types.js';
 import { getTernary, setsEqual, type TernaryOperatorId } from '../rules/ternary.js';
-import { rotationOrder } from '../core/canonical.js';
+import { isFillable, rotationOrder } from '../core/canonical.js';
 import type { Family } from '../families/types.js';
 
 export interface SampleConfig {
@@ -30,10 +30,23 @@ export interface SampleConfig {
   readonly maxItems: number;
 }
 
-/** Glifos cuya orientación es observable (orden de rotación finito y > 1). */
+/**
+ * Glifos cuya orientación es observable Y conmensurable con el retículo.
+ *
+ * No basta con que el giro se vea: el orden de simetría tiene que DIVIDIR los 24
+ * pasos de `rot`, o dos índices distintos producen figuras casi idénticas. Un
+ * heptágono tiene periodo 24/7 = 3,43 pasos, así que `rot6` y `rot23` se
+ * diferencian en unos 2°: canónicamente distintos, indistinguibles en pantalla.
+ * `canonicalRotation` ya avisaba de que con periodo no entero «no se puede reducir
+ * sin perder información»; lo que faltaba era no generarlos.
+ *
+ * Quedan fuera el pentágono y la estrella de cinco puntas (orden 5, y 24/5 = 4,8).
+ * Los de orden 1 —flecha y arco— se quedan: sin simetría, los 24 giros son
+ * distintos y todos visibles.
+ */
 const ROTATABLE: readonly Glyph[] = [
   { kind: 'triangle' }, { kind: 'square' }, { kind: 'arrow' }, { kind: 'line' },
-  { kind: 'cross' }, { kind: 'polygon', n: 5 }, { kind: 'star', n: 5 }, { kind: 'arc' },
+  { kind: 'cross' }, { kind: 'arc' },
 ];
 
 const NEUTRAL: readonly Glyph[] = [
@@ -44,7 +57,7 @@ const NEUTRAL: readonly Glyph[] = [
 interface ChannelSpec {
   readonly channel: ItemChannel | 'count';
   readonly weight: number;
-  readonly glyphNeed: 'rotatable' | 'polygon' | 'none';
+  readonly glyphNeed: 'rotatable' | 'polygon' | 'fillable' | 'none';
   /**
    * ¿Puede este canal gobernar los DOS ejes de una matriz a la vez?
    *
@@ -142,7 +155,7 @@ const CHANNELS: readonly ChannelSpec[] = [
     },
   },
   {
-    channel: 'fill', weight: 3, glyphNeed: 'none',
+    channel: 'fill', weight: 3, glyphNeed: 'fillable',
     sample(rng, laneLen) {
       if (rng.chance(1, 2)) {
         const values = rng.pick([[0, 4], [4, 0], [4, 2]]);
@@ -222,6 +235,23 @@ function ruleCountFor(difficulty: number, rng: Rng, minRules: number): number {
  * una misma antidiagonal salen idénticas (mismo `dFila*c + dCol*r`) y el tablero
  * se rechaza por degenerado. Siempre lleva acompañante.
  */
+/**
+ * ¿Choca este canal con los ya elegidos por exigir glifos incompatibles?
+ *
+ * Se comprueba AL ELEGIR y no después. Comprobarlo al final obligaba a tirar el
+ * programa entero por una incompatibilidad que se resolvía cambiando un canal:
+ * `NO_PROGRAM_FOUND` se multiplicó por dos en cuanto se añadió la restricción.
+ * Aquí el bucle simplemente prueba otro canal.
+ */
+function conflicts(c: ChannelSpec, chosen: readonly { spec: ChannelSpec }[]): boolean {
+  const need = (g: ChannelSpec['glyphNeed']): boolean =>
+    c.glyphNeed === g || chosen.some((x) => x.spec.glyphNeed === g);
+  // `sides` recorre 3..8 lados, y con 5 o 7 la simetría deja de ser conmensurable
+  // con los 24 pasos de `rot`: los giros se vuelven indistinguibles a mitad de la
+  // serie. Las dos lógicas no pueden convivir.
+  return need('polygon') && need('rotatable');
+}
+
 function planMultiAxis(
   rng: Rng, axes: readonly Axis[], nRules: number, pool: readonly ChannelSpec[],
 ): { spec: ChannelSpec; axis: Axis }[] {
@@ -255,6 +285,7 @@ function planMultiAxis(
     if (plan.some((x) => x.spec.channel === c.channel)) continue;
     if (c.channel === 'count' && plan.some((x) => x.spec.channel === 'slot')) continue;
     if (c.channel === 'slot' && plan.some((x) => x.spec.channel === 'count')) continue;
+    if (conflicts(c, plan)) continue;
     plan.push({ spec: c, axis });
   }
 
@@ -312,6 +343,7 @@ export function sampleProgram(rng: Rng, cfg: SampleConfig): SampledProgram | nul
       // `count` y `slot` interfieren: añadir elementos cambia qué huecos quedan libres.
       if (c.channel === 'count' && chosen.some((x) => x.spec.channel === 'slot')) continue;
       if (c.channel === 'slot' && chosen.some((x) => x.spec.channel === 'count')) continue;
+      if (conflicts(c, chosen)) continue;
       chosen.push({ spec: c, axis });
     }
   }
@@ -320,14 +352,20 @@ export function sampleProgram(rng: Rng, cfg: SampleConfig): SampledProgram | nul
   // ── 3 · Glifo compatible con TODAS las restricciones ──────────────────────
   const needsPolygon = chosen.some((c) => c.spec.glyphNeed === 'polygon');
   const needsRotatable = chosen.some((c) => c.spec.glyphNeed === 'rotatable');
+  const needsFillable = chosen.some((c) => c.spec.glyphNeed === 'fillable');
 
-  let glyph: Glyph;
-  if (needsPolygon) glyph = { kind: rng.chance(2, 3) ? 'polygon' : 'star', n: SIDES_MIN };
-  else if (needsRotatable) glyph = rng.pick(ROTATABLE);
-  else glyph = rng.pick(NEUTRAL);
+  // Se elige del conjunto COMPATIBLE con todas las exigencias a la vez, en vez de
+  // sortear y comprobar después. Con `rot` y `fill` juntos, por ejemplo, quedan el
+  // triángulo y el cuadrado: son los rotables que además admiten relleno.
+  const candidates: readonly Glyph[] = needsPolygon
+    ? [{ kind: 'polygon', n: SIDES_MIN }, { kind: 'star', n: SIDES_MIN }]
+    : (needsRotatable ? ROTATABLE : NEUTRAL).filter((g) => !needsFillable || isFillable(g));
 
-  // Un giro sobre un glifo sin orientación observable produciría celdas idénticas.
-  if (needsRotatable && !Number.isFinite(rotationOrder(glyph))) return null;
+  const usable = candidates.filter((g) => !needsRotatable || Number.isFinite(rotationOrder(g)));
+  if (usable.length === 0) return null;
+  const glyph: Glyph = needsPolygon && rng.chance(1, 3)
+    ? (usable[1] as Glyph)
+    : (rng.pick(usable) as Glyph);
 
   // ── 4 · Instanciar las reglas ─────────────────────────────────────────────
   const bindings: Binding[] = [];
@@ -540,4 +578,15 @@ export function sampleSetProgram(rng: Rng, cfg: SampleConfig): SampledSetProgram
     },
     op: opId,
   };
+}
+
+/**
+ * Punto de entrada único del muestreo. Despacha según la clase de programa que la
+ * FAMILIA declara, de modo que ni el generador ni ninguna otra capa necesitan
+ * saber qué familias existen.
+ */
+export function sampleFor(
+  rng: Rng, cfg: SampleConfig,
+): SampledProgram | SampledSetProgram | null {
+  return cfg.family.programKind === 'ternary' ? sampleSetProgram(rng, cfg) : sampleProgram(rng, cfg);
 }

@@ -8,7 +8,7 @@
 import { applyBoundary, type Boundary } from '../../core/lattices.js';
 import type { Rng } from '../../core/rng.js';
 import type { Params, Perturbation, RuleOperator, Selector } from '../types.js';
-import { channelText, selectorText } from '../types.js';
+import { agree, channelText, ofSelector, selectorText, sentence } from '../types.js';
 import type { Channel } from '../../core/channels.js';
 
 /** Valores no nulos de la serie, en orden. */
@@ -77,7 +77,7 @@ export const CONST: RuleOperator = {
   cost() { return 1; },
 
   describe(_p, channel, selector) {
-    return `${channelText(channel)} de ${selectorText(selector)} no cambia.`;
+    return sentence(`${channelText(channel)} ${ofSelector(selector)} no cambia.`);
   },
 };
 
@@ -177,12 +177,12 @@ export const PROGRESSION: RuleOperator = {
     const dir = d > 0 ? 'aumenta' : 'disminuye';
     const mag = Math.abs(d);
     if (channel === 'rot') {
-      return `${selectorText(selector)} gira ${mag * 15}° en sentido ${d > 0 ? 'horario' : 'antihorario'} en cada paso.`;
+      return sentence(`${selectorText(selector)} ${agree(selector, 'gira', 'giran')} ${mag * 15}° en sentido ${d > 0 ? 'horario' : 'antihorario'} en cada paso.`);
     }
     if (channel === 'slot') {
-      return `${selectorText(selector)} avanza ${mag} posición${mag > 1 ? 'es' : ''} ${d > 0 ? 'en sentido horario' : 'en sentido antihorario'} en cada paso.`;
+      return sentence(`${selectorText(selector)} ${agree(selector, 'avanza', 'avanzan')} ${mag} posición${mag > 1 ? 'es' : ''} ${d > 0 ? 'en sentido horario' : 'en sentido antihorario'} en cada paso.`);
     }
-    return `${channelText(channel)} de ${selectorText(selector)} ${dir} ${mag} paso${mag > 1 ? 's' : ''} en cada casilla.`;
+    return sentence(`${channelText(channel)} ${ofSelector(selector)} ${dir} ${mag} paso${mag > 1 ? 's' : ''} en cada casilla.`);
   },
 };
 
@@ -273,7 +273,7 @@ export const ACCEL_PROG: RuleOperator = {
 
   describe(params, channel, selector) {
     const accel = num(params, 'accel');
-    return `${channelText(channel)} de ${selectorText(selector)} cambia cada vez ${Math.abs(accel)} más que en el paso anterior (progresión acelerada).`;
+    return sentence(`${channelText(channel)} ${ofSelector(selector)} cambia cada vez ${Math.abs(accel)} más que en el paso anterior (progresión acelerada).`);
   },
 };
 
@@ -340,8 +340,8 @@ function cycleOps(id: 'ALTERNATE' | 'CYCLE', periods: readonly number[], base: n
 
     describe(params, channel, selector) {
       const n = list(params, 'values').length;
-      if (n === 2) return `${channelText(channel)} de ${selectorText(selector)} alterna entre dos valores.`;
-      return `${channelText(channel)} de ${selectorText(selector)} sigue un ciclo de ${n} valores.`;
+      if (n === 2) return sentence(`${channelText(channel)} ${ofSelector(selector)} alterna entre dos valores.`);
+      return sentence(`${channelText(channel)} ${ofSelector(selector)} sigue un ciclo de ${n} valores.`);
     },
   };
 }

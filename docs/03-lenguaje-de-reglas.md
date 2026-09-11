@@ -159,6 +159,33 @@ coste(seedScene): 0.5 · nº_items + 0.25 · nº_glifos_distintos
 | O15 | `NEST` | unaria | 3 | Un elemento pasa a estar contenido en otro |
 | O16 | `MARKER_OP` | unaria | 6 | Un glifo-marcador actúa como **instrucción** sobre el resto |
 
+### Precondiciones de glifo: qué canal puede vivir sobre qué figura
+
+Un canal cuyo efecto no se ve no es una regla, es ruido. Tres precondiciones, y las tres se
+comprueban al ELEGIR los canales y no después, para que el muestreador reintente en vez de tirar
+el programa entero:
+
+| Canal | Exige | Por qué |
+|---|---|---|
+| `sides` | polígono o estrella | no existe fuera de ellos |
+| `fill` | glifo rellenable | `line`, `cross`, `arrow` y `arc` se dibujan sólo con trazo (doc 02.5) |
+| `rot` | orden de simetría que **divida 24** | con 24/n no entero, dos índices dan la misma figura |
+
+La tercera es la menos evidente y la que más se notó. El retículo de rotación tiene 24 pasos de
+15°; un pentágono o un heptágono tienen periodo 4,8 y 3,43 pasos. Con `rot6` y `rot23` sobre un
+heptágono la diferencia real es de 2°. Dos consecuencias:
+
+- El pentágono y la estrella de cinco puntas salen del repertorio rotable. Quedan el triángulo
+  (3), el cuadrado (4), la cruz (4), la línea (2), la flecha y el arco (orden 1: sin simetría,
+  los 24 giros son distintos y todos visibles).
+- **`rot` y `sides` no pueden convivir en un programa.** `sides` recorre de 3 a 8 lados, así que
+  tarde o temprano pasa por 5 o por 7 y los giros dejan de verse a mitad de la serie.
+
+El precio está medido: la aceptación de `series` baja del 30,2 % al 24,2 %, y `r` de 0,79 a 0,72.
+Es el reparto correcto. Generar cuesta microsegundos; publicar un ítem con dos opciones que se ven
+iguales cuesta la confianza en el producto, y hasta que los tests compararon píxeles nadie sabía
+que estaba ocurriendo.
+
 ### Estado real de implementación (v0.3.0)
 
 Implementados y en producción: `CONST`, `ALTERNATE`, `CYCLE`, `PROGRESSION`, `ACCEL_PROG`,

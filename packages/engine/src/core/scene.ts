@@ -121,3 +121,27 @@ export function isVisible(item: Item): boolean {
 export function visibleItems(scene: Scene): readonly Item[] {
   return scene.items.filter(isVisible);
 }
+
+/**
+ * Escena reconstruida a partir del conjunto de posiciones ocupadas.
+ *
+ * Vive aquí, con los demás constructores de escena, y no en la familia que la
+ * estrenó: es una operación sobre escenas, no sobre matrices conjuntistas. Cuando
+ * estaba en `families/defs/setgrid.ts`, la capa de distractores tenía que importar
+ * de una familia CONCRETA, que es justo lo que la abstracción de familias existe
+ * para evitar.
+ *
+ * Todos los elementos resultantes heredan la apariencia del primero del modelo:
+ * en un conjunto lo único que distingue una posición de otra es estar ocupada.
+ */
+export function sceneFromSlots(model: Scene, slots: Iterable<number>, tag: string): Scene {
+  const proto = model.items[0];
+  const items: Item[] = [...slots]
+    .sort((a, b) => a - b)
+    .map((slot, i) =>
+      proto === undefined
+        ? makeItem(`${tag}-${i}`, { kind: 'dot' }, slot)
+        : { ...proto, id: `${tag}-${i}`, slot },
+    );
+  return { ...model, items };
+}

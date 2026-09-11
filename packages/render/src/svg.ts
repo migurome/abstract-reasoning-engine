@@ -10,7 +10,7 @@
  */
 
 import {
-  FILL, SIZE, STROKE, TONE, ROT_DEG,
+  FILL, SIZE, STROKE, TONE, ROT_DEG, slotCount,
   type Glyph, type Item, type Layout, type Scene,
 } from '@are/engine';
 
@@ -67,6 +67,54 @@ function slotCenter(layout: Layout, slot: number): { x: number; y: number } {
   }
 }
 
+/**
+ * Radio máximo que un layout admite sin que nada se salga del lienzo.
+ *
+ * Antes el radio era `SIZE[i] * 46`, una constante ajena al layout. Pero en una
+ * fila de cinco huecos los centros caen en x = 10 y x = 90, así que un elemento
+ * centrado ahí no puede pasar de radio 10 sin salirse: el código dibujaba hasta
+ * 34. Medido sobre 4.104 escenas, **el 10,7 % se salía del lienzo** y el
+ * navegador las recortaba — el 51 % en layout `row`. La invariante I32 lo
+ * prohibía desde el doc 11 y no había ningún test que la comprobara.
+ *
+ * Todos los glifos caben en el círculo de radio `r` centrado en su hueco, y ni la
+ * rotación ni la reflexión cambian eso, así que acotar por el círculo es exacto y
+ * no conservador.
+ *
+ * Se calcula por LAYOUT y no por escena a propósito: si dependiera de los
+ * elementos presentes, dos puntos que se acercan al avanzar por la serie
+ * encogerían, y eso sería una pista visual falsa que el motor no controla.
+ */
+const MAX_STROKE = Math.max(...STROKE);
+
+function baseRadius(layout: Layout): number {
+  let minEdge = Infinity;
+  const n = slotCount(layout);
+  for (let s = 0; s < n; s++) {
+    const { x, y } = slotCenter(layout, s);
+    minEdge = Math.min(minEdge, x, y, VIEW - x, VIEW - y);
+  }
+  // El trazo se pinta centrado sobre el contorno, así que sobresale sw/2.
+  return Math.max(2, Math.min(46, minEdge - MAX_STROKE / 2 - 1));
+}
+
+/**
+ * Radio de un elemento dentro del margen que el layout permite.
+ *
+ * El retículo `SIZE` se remapea a la banda [0,30 · base, base] en vez de escalarse
+ * desde cero. Escalar desde cero dejaría el tamaño más pequeño en radio 1,4 sobre
+ * una fila de cinco huecos: invisible. La banda conserva el ORDEN del canal, que
+ * es lo único que el motor necesita que se vea, con una razón de 3,3x entre el
+ * mayor y el menor — de sobra para distinguirlos.
+ */
+const SIZE_FLOOR = 0.30;
+const SIZE_MAX = SIZE[SIZE.length - 1] as number;
+
+function radiusOf(item: Item, base: number): number {
+  const t = (SIZE[item.attrs.size] ?? SIZE[2] ?? 0.32) / SIZE_MAX;
+  return base * (SIZE_FLOOR + (1 - SIZE_FLOOR) * t);
+}
+
 function regularPolygon(cx: number, cy: number, r: number, n: number, offsetDeg = -90): string {
   const pts: string[] = [];
   for (let i = 0; i < n; i++) {
@@ -93,8 +141,14 @@ function glyphMarkup(glyph: Glyph, x: number, y: number, r: number, attrs: strin
       return `<circle cx="${f(x)}" cy="${f(y)}" r="${f(r * 0.5)}" ${attrs}/>`;
     case 'circle':
       return `<circle cx="${f(x)}" cy="${f(y)}" r="${f(r)}" ${attrs}/>`;
-    case 'square':
-      return `<rect x="${f(x - r * 0.8)}" y="${f(y - r * 0.8)}" width="${f(r * 1.6)}" height="${f(r * 1.6)}" ${attrs}/>`;
+    case 'square': {
+      // Medio lado = r/√2, para que la DIAGONAL mida exactamente r. Con 0,8·r la
+      // media diagonal salía 1,131·r y un cuadrado girado 45° se comía el margen
+      // que `baseRadius` reserva: todos los demás glifos caben en el círculo de
+      // radio r, y éste era la excepción silenciosa.
+      const h = r * Math.SQRT1_2;
+      return `<rect x="${f(x - h)}" y="${f(y - h)}" width="${f(h * 2)}" height="${f(h * 2)}" ${attrs}/>`;
+    }
     case 'triangle':
       return `<polygon points="${regularPolygon(x, y, r, 3)}" ${attrs}/>`;
     case 'polygon':
@@ -112,9 +166,9 @@ function glyphMarkup(glyph: Glyph, x: number, y: number, r: number, attrs: strin
   }
 }
 
-function itemMarkup(item: Item, layout: Layout): string {
+function itemMarkup(item: Item, layout: Layout, base: number): string {
   const { x, y } = slotCenter(layout, item.slot);
-  const r = (SIZE[item.attrs.size] ?? 0.3) * 46;
+  const r = radiusOf(item, base);
   const sw = STROKE[item.attrs.stroke] ?? 1;
 
   const transforms: string[] = [];
@@ -158,7 +212,8 @@ export function renderScene(scene: Scene, opts: RenderOptions = {}): string {
   // producir cadenas distintas y romper los golden tests.
   const items = [...scene.items].sort((a, b) => a.slot - b.slot || a.id.localeCompare(b.id));
 
-  const body = items.map((it) => itemMarkup(it, scene.layout)).join('');
+  const base = baseRadius(scene.layout);
+  const body = items.map((it) => itemMarkup(it, scene.layout, base)).join('');
   const border = frame
     ? `<rect x="1" y="1" width="${VIEW - 2}" height="${VIEW - 2}" fill="none" stroke="#2f3742" stroke-width="1.4"/>`
     : '';

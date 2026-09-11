@@ -42,6 +42,8 @@ CREATE TABLE IF NOT EXISTS exercises (
   n_rules           INTEGER NOT NULL,
   mdl_min           REAL NOT NULL,
   mdl_intended      REAL NOT NULL,
+  mdl_intended_rules REAL NOT NULL DEFAULT 0,
+  mdl_active_min    REAL NOT NULL DEFAULT 0,
   visual_complexity REAL NOT NULL,
   elo               REAL NOT NULL DEFAULT 1200,
   elo_n             INTEGER NOT NULL DEFAULT 0,

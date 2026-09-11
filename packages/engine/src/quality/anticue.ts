@@ -48,6 +48,17 @@ export interface AnticueReport {
   readonly keySingletons: readonly string[];
   /** Distractores que destacan por un rasgo (descartables de un vistazo). */
   readonly distractorSingletons: readonly { index: number; feature: string }[];
+  /**
+   * Restricción DURA para la selección de distractores (doc 07.5).
+   *
+   * Que la clave destaque en cualquier rasgo superficial es descalificatorio: se
+   * acertaría sin razonar. Que destaque UN distractor es tolerable; que destaquen
+   * varios reduce las opciones efectivas y sube la probabilidad de acierto al azar.
+   *
+   * Convive a propósito con las penalizaciones graduadas de `quality/score.ts`, y
+   * no son redundantes: esto decide si una COMBINACIÓN de opciones es admisible
+   * mientras se busca, aquello puntúa el ítem ya construido.
+   */
   readonly ok: boolean;
 }
 
@@ -70,9 +81,6 @@ export function checkAnticues(options: readonly Scene[], keyIndex: number): Anti
   return {
     keySingletons,
     distractorSingletons,
-    // Que la clave destaque es descalificatorio. Que destaque UN distractor es
-    // tolerable; que destaquen varios reduce las opciones efectivas y sube la
-    // probabilidad de acierto por azar.
     ok: keySingletons.length === 0 && distractorSingletons.length <= 2,
   };
 }

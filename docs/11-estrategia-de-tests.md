@@ -149,10 +149,52 @@ disciplina.
 ```
 I31  toda escena válida produce SVG sintácticamente válido (se parsea)
 I32  ningún elemento se dibuja fuera del viewBox
-I33  escenas con la misma canonicalKey → rasters casi idénticos (IoU > 0.98)
-I34  escenas con canonicalKey distinta → rasters distinguibles (IoU < 0.97)
+I33  escenas con la misma canonicalKey → imágenes casi idénticas (IoU > 0,98)
+I34  escenas con canonicalKey distinta → imágenes distinguibles (IoU < 0,97)
 I35  el SVG no contiene valores NaN, Infinity ni coordenadas indefinidas
 ```
+
+### Estas invariantes exigen píxeles, y durante un tiempo se comprobaron con cadenas
+
+I32 estaba escrita aquí y **no la comprobaba nadie**. Al medirla, el 10,7 % de las
+escenas se salía del lienzo y el navegador las recortaba — el 51 % en layout `row`,
+hasta un 24 % del ancho de la casilla cortado. La causa: el radio era una constante
+ajena al layout, y en una fila de cinco huecos un elemento centrado en x = 10 no
+puede pasar de radio 10. Ver `baseRadius` en el renderer.
+
+I33 e I34 se comprobaban **comparando las cadenas del SVG**. Para I33 eso es más
+fuerte de lo pedido y no hace daño. Para I34 es estrictamente más débil, y en la
+dirección peligrosa: dos cadenas distintas pueden pintar lo mismo, así que la
+invariante que protege al usuario de ver dos opciones idénticas no se estaba
+comprobando en absoluto.
+
+Por eso existe `test/unit/raster.ts`: un rasterizador mínimo, sin dependencias, que
+cubre exactamente las primitivas que el renderer emite y falla ruidosamente ante
+una que no conozca. Produce una rejilla 64×64 de **grises**, no de ocupación —la
+primera versión daba IoU = 1,000 entre dos opciones que sólo difieren en el relleno
+y el tono— y compara con intersección sobre unión, excluyendo el fondo blanco
+compartido, que si no domina la medida y la vuelve inútil.
+
+### Tres defectos del producto que sólo el píxel podía ver
+
+Aparecieron en cuanto I32 e I34 fueron reales, y ninguno era detectable desde el
+modelo simbólico:
+
+| Defecto | Por qué el motor no lo veía |
+|---|---|
+| El canal `fill` es invisible en `line`, `cross`, `arrow` y `arc` | El renderer los emite con `fill="none"`; el motor creía que el relleno se veía. Dos opciones que sólo diferían en él eran idénticas en pantalla y la puerta G4 las dejaba pasar |
+| Un cuadrado girado 45° se salía del lienzo | Su media diagonal medía 1,131·r mientras todos los demás glifos caben en el círculo de radio r: la excepción silenciosa |
+| `rot6` y `rot23` sobre un heptágono se diferencian en 2° | Orden de simetría 7 y retículo de 24 pasos: 24/7 no es entero, así que `canonicalRotation` no puede reducirlo y dos índices distintos dan la misma figura |
+
+El primero se corrige en `canonicalRotation`/`canonItem` —un atributo que no se
+puede observar se anula, que es la regla que ese código ya aplicaba a `tone` y
+`hatch`— y en el muestreador, que no vuelve a pedir relleno sobre un trazo abierto.
+Los otros dos, en el renderer y en el muestreador respectivamente.
+
+Vale la pena señalar el patrón: **el test escrito para I32 tenía el mismo punto
+ciego que el rasterizador** —los dos descartaban todos los `<rect>` para quitar el
+fondo, y con ellos el glifo `square`— y sólo se descubrió porque el segundo
+contradijo al primero.
 
 I33 e I34 son la unión formal entre el mundo simbólico y el visual: **son los tests que garantizan
 que lo que el motor demuestra es lo que el usuario ve**. Sin ellos, todo el rigor del solver puede

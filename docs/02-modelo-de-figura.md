@@ -140,13 +140,29 @@ Algoritmo:
    | `triangle` | 3 | `rot mod 8` (120°) |
    | `polygon(n)` | n | `rot mod (24/n)` |
    | `star(n)` | n | `rot mod (24/n)` |
+   |  |  |  |
    | `line` | 2 | `rot mod 12` (180°) |
    | `arrow`, `arc` | 1 | sin cambio |
 
    Y también: si el glifo tiene simetría especular, `flip` se normaliza a 0.
+
+   **Cuando `24/n` no es entero, este paso no puede hacer su trabajo.** Un heptágono tiene
+   periodo 24/7 = 3,43 pasos: no hay forma de reducir la rotación sin perder información, así
+   que se conserva entera. La consecuencia, que el código documentaba pero nadie había medido,
+   es que `rot6` y `rot23` sobre un heptágono son canónicamente distintos y se diferencian en
+   unos 2°: indistinguibles en pantalla. La canonicalización no puede arreglarlo; lo arregla el
+   generador, que no emite reglas de `rot` sobre glifos cuyo orden no divida a 24 (doc 03.4).
 2. **Anular atributos invisibles.** Si `fill = none` el `tone` es irrelevante → `tone ← 0`.
    Si `stroke = 0` y `fill = none`, el elemento es invisible → se elimina de la escena.
    (Esto captura un fallo real: dos escenas que difieren sólo en atributos no observables.)
+
+   Y una invisibilidad que se pasó por alto hasta que los tests compararon píxeles: **hay
+   glifos que no admiten relleno**. `line`, `cross`, `arrow` y `arc` son trazos abiertos, y el
+   renderer los emite con `fill="none"`, así que en ellos el canal `fill` —y con él `tone` y
+   `hatch`, que sólo se ven sobre el relleno— no existe. Es el mismo tipo de invisibilidad que
+   la de `rot` sobre un círculo, pero sobre el otro eje. Sin anularlo, dos opciones que sólo
+   diferían en el relleno de un arco tenían claves distintas y píxeles idénticos: la puerta G4
+   las dejaba pasar y el usuario veía dos opciones iguales. Ver `isFillable`.
 3. **Ordenar los ítems** por una clave total estable `(slot, glyph, attrs)`, ignorando `id`.
 4. **Serializar** con un codificador determinista de claves ordenadas y hashear (FNV-1a 64 bits).
 
