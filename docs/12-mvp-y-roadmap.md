@@ -149,15 +149,39 @@ eran falsas** (el arranque en frío del Elo sí usa la dificultad a priori; `ant
 en `select.ts`) y dos mediciones intermedias fueron inválidas antes de dar un número fiable.
 Verificar contra el código antes de afirmar no es una formalidad.
 
-### Fase 8+ · Evolución
+### Fase 8 · Lectura de conjunto · **hecha**
+
+La limitación que el doc 06.3 documentaba desde la fase 6: con elementos idénticos
+que se desplazan cíclicamente, el emparejamiento de coste mínimo los cruza y el
+tablero se rechazaba con `UNSOLVABLE`.
+
+La corrección no fue buscar mejores correspondencias sino reconocer que **ahí no hay
+ninguna que encontrar**: con elementos indistinguibles, lo que se lee es el
+movimiento del conjunto. `H` gana una hipótesis acotada —los `size` desplazamientos
+uniformes posibles, verificados sobre el multiconjunto— que compite en la misma
+escala de MDL que la lectura por trazas.
+
+- `UNSOLVABLE` en `series`: del 10 % al 4,7 % de los intentos.
+- Aceptación al alza en las cuatro familias no conjuntistas (`analogy` 26,5 → 40,4 %).
+- `r` de `series` de **0,72 a 0,87**, el mayor salto del proyecto: la dificultad
+  estaba mal medida en los tableros que sí se aceptaban.
+- Las matrices pierden el tramo alto (3–10 → 3–8), y es correcto: si el tablero
+  admite la lectura de conjunto, es más fácil de lo que se medía.
+
+Queda pendiente de la fase 8 el operador `COMBINE` (`c = a ± b` sobre un canal
+numérico). Es ternario como los conjuntistas, y la interfaz `TernaryOperator` ya
+sirve; lo que falta es decidir qué significa «sumar tamaños» sin desbordar el
+retículo, que es una decisión de diseño y no de implementación.
+
+### Fase 9+ · Evolución
 
 | Fase | Contenido |
 |---|---|
-| 8 | Correspondencia de elementos más allá del coste mínimo (doc 06.3); operador `COMBINE` |
-| 9 | MAP-Elites sustituyendo al muestreo con rechazo; archivo de ítems por descriptores |
-| 10 | IRT 2PL en lote (Python); selección adaptativa por información de Fisher |
-| 11 | GBM de arranque en frío; logit de elección de distractor; diagnóstico por tipo de error |
-| 12 | `missing_middle`, `odd_one_out`, `MARKER_OP`; ítems de dificultad extrema |
+| 9 | Operador `COMBINE` sobre canales numéricos |
+| 10 | MAP-Elites sustituyendo al muestreo con rechazo; archivo de ítems por descriptores |
+| 11 | IRT 2PL en lote (Python); selección adaptativa por información de Fisher |
+| 12 | GBM de arranque en frío; logit de elección de distractor; diagnóstico por tipo de error |
+| 13 | `missing_middle`, `odd_one_out`, `MARKER_OP`; ítems de dificultad extrema |
 
 ## 12.3 Alcance exacto del MVP (checklist del enunciado)
 

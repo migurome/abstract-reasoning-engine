@@ -20,9 +20,10 @@ que la respuesta marcada es correcta y de que ninguna otra lo es.
 | 6 | Familias `grid 2×2`, `grid 3×3` y `analogy`; carriles; canales biaxiales | ✅ |
 | 7 | Operadores conjuntistas (`∪ ∩ △ ∖`) y familia `setgrid` | ✅ |
 | — | Auditoría: 13 defectos corregidos (recorte, fuga de la clave, capas, R9) | ✅ |
+| 8 | Lectura de conjunto: `H` reconoce el movimiento del conjunto, no sólo el de cada elemento | ✅ |
 | 8+ | MAP-Elites, IRT 2PL, correspondencia más allá del coste mínimo | pendiente |
 
-74 tests en verde: propiedades, gauntlet de generación, arquitectura y renderizado —
+79 tests en verde: propiedades, gauntlet de generación, arquitectura y renderizado —
 estos últimos comparando **imágenes**, no cadenas de SVG.
 
 Calibración medida sobre 400 ejercicios por familia — `r` es la correlación entre la dificultad
@@ -30,10 +31,10 @@ pedida y la estimada:
 
 | Familia | Aceptación | r | Rango de dificultad |
 |---|---|---|---|
-| `series` | 30,2 % | 0,72 | 1–10 |
-| `grid 2×2` | 48,8 % | 0,71 | 2–10 |
-| `grid 3×3` | 42,7 % | 0,77 | 3–10 |
-| `analogy` | 26,5 % | 0,88 | 2–10 |
+| `series` | 35,3 % | 0,87 | 1–10 |
+| `grid 2×2` | 63,5 % | 0,73 | 2–8 |
+| `grid 3×3` | 50,1 % | 0,79 | 3–8 |
+| `analogy` | 40,4 % | 0,89 | 2–10 |
 | `setgrid` | 72,3 % | 0,83 | 6–9 |
 
 Ninguna familia cubre la escala entera, y no es un defecto de calibración sino de formato. Una
@@ -98,9 +99,16 @@ packages/render     escena -> SVG (única capa con coma flotante)
    la aritmética es exacta, la igualdad es exacta, `H` es finito y la unicidad es
    *decidible*, no estimada.
 3. **El validador tiene prohibido usar los identificadores de elemento.** Reconstruye
-   la correspondencia entre celdas por coste mínimo, como el ojo. Si demostrara la
-   unicidad mirando el ADN, estaría demostrando que el ejercicio es resoluble por el
-   generador, no por una persona.
+   la correspondencia entre celdas como el ojo. Si demostrara la unicidad mirando el
+   ADN, estaría demostrando que el ejercicio es resoluble por el generador, no por
+   una persona.
+
+   Llevar esto en serio obligó a una corrección que resultó ser la más rentable del
+   proyecto. Con elementos idénticos que se desplazan en círculo, el emparejamiento
+   de menor movimiento los cruza, y el tablero se volvía irresoluble. La salida no
+   era buscar mejores correspondencias: **ahí no hay ninguna que encontrar**, porque
+   si los elementos son indistinguibles ninguna asignación es la verdadera, ni para
+   el validador ni para una persona. Lo que se lee es el movimiento del conjunto.
 
 Y una cuarta que emergió al añadir familias: **una familia es una lista de carriles.** Una serie
 es un carril de seis; una matriz 3×3 son tres carriles de tres por filas más tres por columnas;

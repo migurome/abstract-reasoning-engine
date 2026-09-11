@@ -239,29 +239,73 @@ contrastar* (§6.1) no enumera hipótesis, así que no hay árbol de búsqueda q
 unos pocos miles de comprobaciones — microsegundos. El presupuesto de nodos era una defensa
 contra un problema que la arquitectura acabó no teniendo.
 
-### Limitación conocida: la correspondencia de menor movimiento
+### La correspondencia de menor movimiento, y por qué la solución no era buscar mejores correspondencias
 
-El principio P3 prohíbe al solver mirar los identificadores de elemento; reconstruye la
-correspondencia entre celdas por asignación de coste mínimo, como haría el ojo. Eso tiene un
-precio medible, y es honesto dejarlo escrito.
+El principio P3 prohíbe al solver mirar los identificadores de elemento: reconstruye
+la correspondencia entre celdas por asignación de coste mínimo, como haría el ojo.
+Eso tenía un precio medido.
 
-Cuando dos elementos **idénticos** avanzan con el mismo desplazamiento cíclico —dos puntos que
-recorren +3 huecos sobre una fila de 5— llega un momento en que uno aterriza donde estaba el otro.
-El emparejamiento de menor movimiento los cruza: es una asignación válida, con mínimo único (el
-detector de ambigüedad perceptual no salta), y **no es la que generó el tablero**. Las trazas
-resultantes no las explica ningún operador, y el ejercicio se rechaza con `UNSOLVABLE`. Es el 11 %
-de los intentos en `series`.
+Cuando dos elementos **idénticos** avanzan con el mismo desplazamiento cíclico —dos
+puntos que recorren +3 huecos sobre una fila de 5— llega un momento en que uno
+aterriza donde estaba el otro. El emparejamiento de menor movimiento los cruza: es
+una asignación válida, con mínimo único (el detector de ambigüedad perceptual no
+salta) y **no es la que generó el tablero**. Las trazas resultantes no las explica
+ningún operador, y el ejercicio se rechazaba con `UNSOLVABLE`: el 10 % de los
+intentos en `series`.
 
-El rechazo es el comportamiento correcto: si la lectura que un humano intentaría primero no
-funciona, publicar el ítem sería publicar un ítem irresoluble. Pero es **recall perdido**, no un
-error: son tableros legítimos que se tiran.
+La tentación era buscar mejores correspondencias —enumerar permutaciones, búsqueda
+en haz sobre secuencias de asignaciones— y habría sido un error. Con dos elementos y
+seis celdas hay 32 secuencias; con tres, 7.776. Pero sobre todo: **ahí no hay ninguna
+correspondencia que encontrar**. Si los elementos son indistinguibles, ninguna
+asignación es «la verdadera», ni para el solver ni para una persona. Lo que una
+persona lee no es el recorrido de cada punto sino el movimiento del CONJUNTO.
 
-La solución no es un parche. Cuando los elementos son indistinguibles, cualquier permutación es
-perceptualmente válida y el lector adopta la que revela un patrón; el solver debería explorar
-asignaciones alternativas, no sólo la de coste mínimo. Eso amplía `H`, lo que puede convertir
-ítems hoy únicos en ambiguos: es un experimento con medición, no un cambio de una línea. Queda
-para la fase 8. Mientras tanto, el rechazo `UNSOLVABLE` lleva en su detalle el canal que bloqueó
-la lectura, para que el histograma distinga este caso de un hueco real del catálogo.
+Así que `H` gana una hipótesis, declarada y acotada como exige el doc 00.2:
+
+> **Desplazamiento uniforme.** Todos los elementos avanzan lo mismo, y se comprueba
+> sobre el multiconjunto de valores del canal: `valores(celda[i+1]) = valores(celda[i]) + d`.
+
+Se enumeran los `size` desplazamientos posibles y se verifica al nivel del conjunto,
+sin seguir a nadie. Coste: el de una `PROGRESSION`, porque describirlo cuesta lo
+mismo — «todos avanzan 3» es una frase, no dos.
+
+Tres límites, y los tres importan tanto como la hipótesis:
+
+- **Sólo con elementos intercambiables DENTRO de cada celda.** Si en una celda hay un
+  círculo y un cuadrado, el ojo sabe cuál es cuál y seguirlos es legítimo; aplicar
+  ahí la lectura de conjunto sería inventarse una hipótesis más barata que la
+  realidad, y volvería ambiguos ítems correctos. La comprobación es por celda y no
+  sobre el tablero entero: entre celdas los elementos cambian, que es justamente la
+  regla que se busca. La primera versión lo comprobaba globalmente y no recuperaba
+  casi nada (`UNSOLVABLE` bajaba de 19 a 17).
+- **Sólo con semántica cíclica.** Con saturación los elementos no se adelantan unos a
+  otros y el emparejamiento de coste mínimo no falla.
+- **Compite en la misma escala de MDL**, no sustituye a nada. Si seguir a cada
+  elemento sale más barato, gana esa lectura.
+
+Efecto medido, y va más allá de lo que se buscaba:
+
+| Familia | Aceptación antes | después | r antes | después |
+|---|---|---|---|---|
+| `series` | 30,2 % | **35,3 %** | 0,72 | **0,87** |
+| `grid 2×2` | 48,8 % | **63,5 %** | 0,71 | 0,73 |
+| `grid 3×3` | 42,7 % | **50,1 %** | 0,77 | 0,79 |
+| `analogy` | 26,5 % | **40,4 %** | 0,88 | 0,89 |
+
+`UNSOLVABLE` cae del 10 % al 4,7 % de los intentos en `series`, y `AMBIGUOUS` se
+desploma en las matrices (de 29 a 5 en 2×2, de 14 a 0 en 3×3): al encontrar la
+lectura simple, la clave se abarata y el listón para que un distractor resulte
+defendible se aprieta.
+
+El salto de `r` en `series` —de 0,72 a 0,87, el mayor del proyecto— tiene una lectura
+que conviene no pasar por alto: **la dificultad estaba mal medida en los tableros que
+sí se aceptaban**. Cuando el emparejamiento cruzaba los elementos pero alguna lectura
+cara acababa cuadrando, el ítem se publicaba con un MDL inflado y parecía más difícil
+de lo que era.
+
+Y las matrices pierden el tramo alto (de 3–10 a 3–8). También es correcto: si el
+tablero admite la lectura de conjunto, **es** más fácil de lo que se medía. El
+número bajó porque ahora es verdad.
 
 ## 6.4 Explicación estructurada
 

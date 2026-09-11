@@ -324,6 +324,8 @@ describe('textos de derivación', () => {
   const CASES: readonly [string, string, Params][] = [
     ['PROGRESSION', 'rot', { delta: 6, boundary: 'wrap' }],
     ['PROGRESSION', 'slot', { delta: 1, boundary: 'wrap' }],
+    ['PROGRESSION', 'slot', { delta: 3, boundary: 'wrap' }],
+    ['PROGRESSION', 'slot', { delta: -2, boundary: 'wrap' }],
     ['PROGRESSION', 'size', { delta: 1, boundary: 'fail' }],
     ['PROGRESSION', 'fill', { delta: -1, boundary: 'fail' }],
     ['ACCEL_PROG', 'rot', { delta0: 1, accel: 1, boundary: 'wrap' }],
@@ -361,6 +363,15 @@ describe('textos de derivación', () => {
 
   it('empiezan por mayúscula y terminan en punto', () => {
     const bad = allTexts().filter((t) => !/^[A-ZÁÉÍÓÚÑ]/.test(t) || !t.endsWith('.'));
+    expect(bad).toEqual([]);
+  });
+
+  it('los plurales con tilde se forman bien', () => {
+    // «posición» pierde la tilde en plural. Añadir «es» a la forma acentuada daba
+    // «2 posiciónes», que es justo el tipo de detalle que delata un texto generado.
+    const bad = CASES.flatMap(([op, ch, params]) =>
+      SELECTORS.map((sel) => getOperator(op as never).describe(params, ch as never, sel)),
+    ).filter((t) => /[áéíóú]\w*es/.test(t));
     expect(bad).toEqual([]);
   });
 

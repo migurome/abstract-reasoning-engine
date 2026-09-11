@@ -23,9 +23,9 @@
  */
 
 import { canonicalKey } from '../core/canonical.js';
-import { channelSize, ITEM_CHANNELS, sceneCount, type ItemChannel } from '../core/channels.js';
+import { channelSize, getChannel, ITEM_CHANNELS, sceneCount, type ItemChannel } from '../core/channels.js';
 import type { Layout, Scene } from '../core/scene.js';
-import { inferenceOperators } from '../rules/registry.js';
+import { getOperator, inferenceOperators } from '../rules/registry.js';
 import type { Params, RuleOperator } from '../rules/types.js';
 import type { Axis } from '../rules/types.js';
 import type { Family } from '../families/types.js';
@@ -256,9 +256,21 @@ function explainSerial(
       const seriesList = seriesForAxis(cells, family, axis, ch);
       if (seriesList.length === 0) continue;
       sawAnySeries = true;
+
       const found = costForAxis(seriesList, size);
       if (found !== null && (best === null || found.cost < best.cost)) {
         best = { ...found, axis, flat: isFlat(seriesList) };
+      }
+
+      // La lectura de CONJUNTO compite en la misma escala: si describir el
+      // movimiento del conjunto sale más barato que seguir cada elemento, ésa es
+      // la lectura más simple y es la que una persona hace.
+      const shift = uniformShiftForAxis(cells, family, axis, ch, size);
+      if (shift !== null && (best === null || shift.cost < best.cost)) {
+        best = {
+          cost: shift.cost, opId: 'PROGRESSION', params: shift.params,
+          shared: true, axis, flat: isFlat(seriesList),
+        };
       }
     }
 
@@ -436,4 +448,121 @@ export function duplicateOptions(options: readonly Scene[]): readonly [number, n
     }
   }
   return dups;
+}
+
+// ─── Lectura de conjunto: cuando los elementos son indistinguibles ──────────
+
+/**
+ * ¿Son intercambiables entre sí los elementos DENTRO DE CADA CELDA, salvo por el
+ * canal `ch`?
+ *
+ * La comprobación es POR CELDA, no sobre el tablero entero, y la diferencia
+ * importa: entre celdas los elementos cambian —eso es precisamente la regla que se
+ * busca—, así que exigir que todos se parezcan a lo largo de la serie descartaba
+ * casi todos los tableros. Lo que hace ambigua la correspondencia es que dentro de
+ * UNA celda no haya nada que distinga un elemento de otro; entonces ninguna
+ * asignación con la siguiente es preferible a las demás.
+ *
+ * Si dos elementos de la misma celda difieren en la forma o en el tono, el ojo sí
+ * sabe cuál es cuál y seguirlos es legítimo.
+ */
+function interchangeable(cells: readonly Scene[], ch: ItemChannel): boolean {
+  let any = false;
+  for (const c of cells) {
+    let sig: string | null = null;
+    for (const it of c.items) {
+      const parts: string[] = [it.glyph.kind, String(it.glyph.n ?? 0)];
+      for (const other of ITEM_CHANNELS) {
+        if (other === ch) continue;
+        parts.push(String(getChannel(it, other)));
+      }
+      const k = parts.join(',');
+      if (sig === null) { sig = k; any = true; }
+      else if (sig !== k) return false;
+    }
+  }
+  return any;
+}
+
+/** Multiconjunto ordenado de los valores del canal en una celda. */
+function valuesOf(scene: Scene, ch: ItemChannel): number[] | null {
+  const out: number[] = [];
+  for (const it of scene.items) {
+    const v = getChannel(it, ch);
+    if (v === null) return null;
+    out.push(v);
+  }
+  return out.sort((a, b) => a - b);
+}
+
+function sameMultiset(a: readonly number[], b: readonly number[]): boolean {
+  return a.length === b.length && a.every((v, i) => v === b[i]);
+}
+
+/**
+ * DESPLAZAMIENTO UNIFORME: «todos los elementos avanzan d posiciones», comprobado
+ * sobre el CONJUNTO y sin seguir a ninguno.
+ *
+ * Resuelve una pérdida de recall medida y documentada (doc 06.3). El solver tiene
+ * prohibido usar identificadores (principio P3) y reconstruye la correspondencia
+ * por coste mínimo, como el ojo. Pero cuando dos elementos IDÉNTICOS avanzan con el
+ * mismo desplazamiento cíclico llega un momento en que uno aterriza donde estaba el
+ * otro, y el emparejamiento de menor movimiento los cruza: es una asignación válida,
+ * con mínimo único —el detector de ambigüedad perceptual no salta— y NO es la que
+ * generó el tablero. Las trazas resultantes no las explica ningún operador y el
+ * ejercicio se rechazaba con `UNSOLVABLE`: el 10 % de los intentos en `series`.
+ *
+ * La solución no es buscar mejores correspondencias sino darse cuenta de que ahí NO
+ * HAY NINGUNA QUE ENCONTRAR. Con elementos indistinguibles, lo que una persona lee
+ * no es el recorrido de cada punto sino el movimiento del conjunto entero. Esta
+ * hipótesis dice exactamente eso, y se enumera de forma acotada y explícita —los
+ * `size` desplazamientos posibles— como exige la declaración de `H` del doc 00.2.
+ *
+ * Sólo se aplica con semántica cíclica: con saturación los elementos no se
+ * adelantan unos a otros y el emparejamiento de coste mínimo no falla.
+ */
+function uniformShiftForAxis(
+  cells: readonly Scene[], family: Family, axis: Axis, ch: ItemChannel, size: number,
+): { cost: number; params: Params } | null {
+  if (size < 2) return null;
+
+  const lanes = family.lanes(axis);
+  if (lanes.length === 0) return null;
+
+  const laneValues: number[][][] = [];
+  for (const lane of lanes) {
+    const laneCells = lane.map((i) => cells[i] as Scene);
+    if (!interchangeable(laneCells, ch)) return null;
+    const vals: number[][] = [];
+    for (const c of laneCells) {
+      const v = valuesOf(c, ch);
+      if (v === null || v.length === 0) return null;
+      vals.push(v);
+    }
+    laneValues.push(vals);
+  }
+
+  const op = getOperator('PROGRESSION');
+  let best: { cost: number; params: Params } | null = null;
+
+  for (let d = 0; d < size; d++) {
+    const holds = laneValues.every((vals) =>
+      vals.every((cur, i) => {
+        if (i === 0) return true;
+        const prev = vals[i - 1] as number[];
+        const moved = prev.map((v) => (v + d) % size).sort((a, b) => a - b);
+        return sameMultiset(moved, cur);
+      }),
+    );
+    if (!holds) continue;
+
+    // Se describe con el desplazamiento de menor magnitud: +7 sobre 8 huecos es
+    // «uno hacia atrás», y así lo lee cualquiera.
+    const signed = d > size / 2 ? d - size : d;
+    const params: Params = { delta: signed, boundary: 'wrap' };
+    const cost = op.cost(params);
+    if (best === null || cost < best.cost) best = { cost, params };
+  }
+
+  return best;
 }

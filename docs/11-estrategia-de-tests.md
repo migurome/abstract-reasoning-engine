@@ -225,6 +225,26 @@ de extremo a extremo: el solver debe recuperar **la relación que construyó el 
 ADN. Si encontrara otra más barata que también lo explicara, el ítem sería ambiguo y el defecto
 estaría en el muestreador.
 
+## 11.9 Invariantes de la lectura de conjunto
+
+```
+I40  con elementos idénticos que se desplazan cíclicamente, el emparejamiento de
+     coste mínimo LOS CRUZA (se afirma el problema antes que la solución)
+I41  aun así el tablero es explicable: el conjunto se desplaza uniformemente
+I42  la lectura de conjunto NO se aplica si los elementos de una celda son
+     distinguibles entre sí
+I43  el desplazamiento se describe con la magnitud menor (+3 sobre 5 es −2)
+```
+
+I40 merece un comentario de método: afirma el DEFECTO, no la corrección. Si algún
+día el emparejamiento dejara de cruzar los elementos, ese test fallaría y avisaría
+de que la hipótesis de conjunto quizá ya no haga falta. Un test que sólo comprueba
+que la solución funciona no dice nunca cuándo deja de ser necesaria.
+
+I42 es el más importante de los cuatro. Una hipótesis nueva en `H` que se aplicara
+de más no daría un error visible: volvería ambiguos ejercicios correctos, que es
+un fallo silencioso y caro.
+
 ## 11.7 Cobertura objetivo
 
 | Módulo | Cobertura mínima | Tipo dominante |

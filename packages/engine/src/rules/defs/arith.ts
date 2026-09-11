@@ -180,7 +180,7 @@ export const PROGRESSION: RuleOperator = {
       return sentence(`${selectorText(selector)} ${agree(selector, 'gira', 'giran')} ${mag * 15}° en sentido ${d > 0 ? 'horario' : 'antihorario'} en cada paso.`);
     }
     if (channel === 'slot') {
-      return sentence(`${selectorText(selector)} ${agree(selector, 'avanza', 'avanzan')} ${mag} posición${mag > 1 ? 'es' : ''} ${d > 0 ? 'en sentido horario' : 'en sentido antihorario'} en cada paso.`);
+      return sentence(`${selectorText(selector)} ${agree(selector, 'avanza', 'avanzan')} ${mag} ${mag === 1 ? 'posición' : 'posiciones'} ${d > 0 ? 'en sentido horario' : 'en sentido antihorario'} en cada paso.`);
     }
     return sentence(`${channelText(channel)} ${ofSelector(selector)} ${dir} ${mag} paso${mag > 1 ? 's' : ''} en cada casilla.`);
   },
