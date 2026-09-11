@@ -53,6 +53,7 @@ Con esto, las cuatro familias del MVP son la misma cosa vista de cuatro maneras:
 | `grid 3×3` | `row`, `col` | 3 carriles de 3 + 3 carriles de 3 |
 | `analogy` | `seq` | 2 carriles de 2 (`[A,B]` y `[C,?]`) |
 | `setgrid` | `row` | 3 carriles de 3, independientes entre sí |
+| `countgrid` | `row` | 3 carriles de 3, independientes entre sí |
 
 La propiedad clave se conserva y se refuerza: una regla debe explicar el carril **entero**, no
 sólo la transición que lleva a la incógnita. Es la formalización de la advertencia del manual
@@ -148,6 +149,7 @@ distractores, ni en el evaluador de calidad.
 | `grid 3×3` | 8+1 | Alta | Bajo-medio | 3 | **implementada** |
 | `analogy` | 3+1 | **Muy baja** | **Muy alto** | 6 | **implementada** |
 | `setgrid` | 8+1 | Alta (2 ejemplos completos) | Medio | 4 | **implementada** |
+| `countgrid` | 8+1 | Alta (2 ejemplos completos) | Bajo | 3 | **implementada** |
 | `missing_middle` | 4+1 | Alta | Bajo | — | fase 8 |
 | `odd_one_out` | 5 | n/a (predicado) | **Muy alto** | — | fase 8 |
 
@@ -166,7 +168,8 @@ niveles de dificultad:
 | `grid 2×2` | 45,7 % | `DEGENERATE_BOARD` | 0,75 | 2–10 |
 | `grid 3×3` | 44,6 % | `DEGENERATE_BOARD` | 0,78 | 3–10 |
 | `analogy` | 39,9 % | `RULE_FAILED` | 0,89 | 2–10 |
-| `setgrid` | 67,2 % | `SINGLETON_KEY` | 0,86 | 6–9 |
+| `setgrid` | 87,0 % | `SINGLETON_KEY` | 0,85 | 6–9 |
+| `countgrid` | 33,8 % | `NOT_ENOUGH_DISTRACTORS` | 0,60 | 6–8 |
 
 Tres lecturas que la tabla de riesgo predijo y los datos confirman:
 
@@ -195,12 +198,49 @@ sobre nueve no se parecen en nada al resolverlos. Muestrear entre 2×2, 2×3, 3�
 dificultad sube el recuento a **13 combinaciones reales**, y la firma R9 pasa a incluir la rejilla
 para medir lo que de verdad se repite.
 
-De paso, esto arregló algo que estaba anotado como punto de vigilancia: la aceptación de `setgrid`
-estaba en 71,6 %, por encima de la banda sana (20-70 %) que el propio doc 12 declara. Con más
-formas de rejilla baja a 67,2 % y entra en banda. La explicación de por qué estaba alta sigue
-siendo válida y conviene no perderla: en esta familia casi toda la validación se ha movido AL
-MUESTREADOR —solape propio, resultado no vacío, `C ∉ {A, B}`— así que lo que llega a las puertas
-ya viene filtrado.
+### La aceptación de `setgrid` y por qué el 87 % no es una puerta rota
+
+Conviene seguir esta cifra porque se movió tres veces y cada movimiento enseña algo. Estuvo en
+71,6 %, bajó a 67,2 % al añadir formas de rejilla —más variedad, más fallos— y volvió a subir a
+**87 %** al exigir que la relación se distinga de TODAS sus rivales y no sólo de las muestreadas en
+esa dificultad. Está muy por encima de la banda sana (20-70 %) que el doc 12 declara, y el criterio
+de ese documento es claro: una aceptación demasiado alta es tan mala señal como una demasiado baja,
+porque sugiere que alguna puerta dejó de mirar.
+
+Medido por motivo de rechazo, la sospecha se concreta: **sólo rechazan el anti-pistas y la
+selección de distractores. G1 a G5 no descartan nada.** Eso admite dos explicaciones muy distintas
+—que el muestreador construya tableros ya válidos, o que una puerta esté rota— y la diferencia no
+se resuelve razonando.
+
+Se resuelve rompiendo un tablero a propósito. `test/gauntlet/gates.test.ts` manipula la clave de un
+ejercicio aceptado y comprueba que G3 y G5 lo cazan, que el anti-pistas detecta una clave que
+destaca, y que la relación no se cumple sobre un tablero de otra familia. Las puertas están vivas.
+La tasa es alta porque comprobar al construir es más barato que construir para tirar, que es la
+ingeniería correcta; la banda del doc 12 se calibró para familias de muestreo con rechazo y no
+describe a éstas.
+
+### F7 · `countgrid` — matriz aritmética 3×3
+
+Cada fila es un trío `(A, B, A ⊕ B)` donde la relación es sobre el NÚMERO de elementos: la tercera
+casilla tiene tantos como las dos primeras juntas, o los de la primera menos los de la segunda. Es
+el ítem de conteo del material real, y la lógica más antigua que existe.
+
+**Comparte todo con `setgrid` salvo la relación**, y eso era precisamente lo que había que
+comprobar de la abstracción: geometría, carriles, construcción y validación son las mismas, así
+que las dos familias se construyen con la misma función y sólo se diferencian en su *plan* — qué
+relaciones admiten y cómo es una celda libre suya.
+
+La diferencia que sí importa está en la **disposición**. Los conjuntistas necesitan una rejilla
+porque su lógica habla de qué huecos están ocupados; los aritméticos necesitan una FILA rellenada
+por orden, porque su lógica habla de cuántos elementos hay y no de dónde. Sin esa convención la
+regla no determinaría la figura (doc 03.4).
+
+Es la familia de **banda más estrecha del catálogo: 6–8, con sólo dos niveles alcanzados**. La
+dificultad sale casi entera del operador —la suma es la lectura que todo el mundo intenta primero,
+la resta no— y el ancho de la fila apenas mueve la aguja: contar siete puntos en vez de cinco es
+algo más lento, pero no es otro problema. Se podría subir el peso de la complejidad visual en la
+fórmula y obtener un número mejor, y sería exactamente el ajuste cosmético que el doc 08 rechaza.
+Su valor está en la variedad de TIPO de ejercicio, no en la de dificultad.
 
 ### F6 · `setgrid` — matriz conjuntista 3×3
 

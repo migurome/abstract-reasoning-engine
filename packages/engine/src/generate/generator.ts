@@ -24,7 +24,7 @@ import type { Family, FamilyId } from '../families/types.js';
 import { generateCandidates } from '../distract/distractors.js';
 import { selectDistractors } from '../distract/select.js';
 import { buildElimination } from '../quality/elimination.js';
-import { checkAnticues } from '../quality/anticue.js';
+import { checkAnticues, governedFeatures } from '../quality/anticue.js';
 import { evaluate, type QualityReport } from '../quality/score.js';
 import { duplicateOptions, solveBoard, type SolveReport } from '../solve/solver.js';
 import { sampleFor } from './sampler.js';
@@ -112,6 +112,9 @@ export function generate(seed: string, config: GenConfig = DEFAULT_CONFIG): Resu
   });
   if (sampled === null) return fail('NO_PROGRAM_FOUND');
   const program = sampled.program;
+  // Rasgos que la lógica de ESTE ejercicio determina: no pueden contar como pistas
+  // superficiales, porque leerlos es resolverlo (doc 07.5).
+  const governed = governedFeatures(program);
 
   // ── Tablero completo (la incógnita incluida) ──────────────────────────────
   const built = family.build(program);
@@ -127,18 +130,23 @@ export function generate(seed: string, config: GenConfig = DEFAULT_CONFIG): Resu
   const keyKey = canonicalKey(key);
 
   if (family.independentLanes === true) {
+    // La repetición se comprueba sólo DENTRO de cada carril: entre carriles no
+    // pierde información (ver `independentLanes`). Eso incluye a la clave: que
+    // coincida con una celda de OTRA fila no regala nada, porque no hay forma de
+    // saber cuál copiar. En una familia aritmética es además inevitable —con seis
+    // cuentas posibles y nueve celdas, el palomar decide— y exigirlo tiraba el
+    // 28 % de los tableros.
     for (const axis of family.axes) {
       for (const lane of family.lanes(axis)) {
         const ks = lane.map((i) => canonicalKey(board[i] as Scene));
         if (new Set(ks).size < ks.length) return fail('DEGENERATE_BOARD', 'celdas repetidas en un carril');
       }
     }
-  } else if (new Set(visibleKeys).size < visible.length) {
-    return fail('DEGENERATE_BOARD');
+  } else {
+    if (new Set(visibleKeys).size < visible.length) return fail('DEGENERATE_BOARD');
+    // Si la clave ya está a la vista, «cópiala» resuelve el ítem sin razonar.
+    if (visibleKeys.includes(keyKey)) return fail('DEGENERATE_BOARD', 'la clave ya aparece en el tablero');
   }
-
-  // Esto se exige siempre: si la clave ya está a la vista, «cópiala» resuelve el ítem.
-  if (visibleKeys.includes(keyKey)) return fail('DEGENERATE_BOARD', 'la clave ya aparece en el tablero');
 
   // ── G1 · El programa explica TODAS las transiciones de TODOS los carriles ──
   // Para un programa conjuntista, G1 es la relación cumplida en TODOS los carriles,
@@ -166,7 +174,7 @@ export function generate(seed: string, config: GenConfig = DEFAULT_CONFIG): Resu
   if (selection === null) {
     // Ninguna combinación cumple las restricciones duras. El motivo más informativo
     // es el anti-pista, así que se distingue para la telemetría.
-    const probe = checkAnticues([key, ...candidates.slice(0, 4).map((c) => c.scene)], 0);
+    const probe = checkAnticues([key, ...candidates.slice(0, 4).map((c) => c.scene)], 0, governed);
     return fail(probe.keySingletons.length > 0 ? 'SINGLETON_KEY' : 'NOT_ENOUGH_DISTRACTORS');
   }
 
@@ -201,7 +209,7 @@ export function generate(seed: string, config: GenConfig = DEFAULT_CONFIG): Resu
   if (solve.verdict === 'KEY_NOT_SIMPLEST') return fail('KEY_NOT_SIMPLEST');
 
   // ── Calidad ───────────────────────────────────────────────────────────────
-  const anticue = checkAnticues(optionScenes, keyIndex);
+  const anticue = checkAnticues(optionScenes, keyIndex, governed);
   const quality = evaluate({
     cells: visible, options: optionScenes, keyIndex, program, solve, elimination, anticue,
     distractors: selection.chosen,

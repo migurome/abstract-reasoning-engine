@@ -20,8 +20,8 @@ import { channelSize, type ItemChannel } from '../core/channels.js';
 import type { Rng } from '../core/rng.js';
 import { makeItem, slotCount, type Glyph, type Item, type Layout, type Scene } from '../core/scene.js';
 import type { Axis, Binding, OperatorId, Params, RuleProgram } from '../rules/types.js';
-import { getTernary, setsEqual, type TernaryOperatorId } from '../rules/ternary.js';
-import { isFillable, rotationOrder } from '../core/canonical.js';
+import { getTernary, ternaryOperators, type TernaryOperatorId } from '../rules/ternary.js';
+import { canonicalKey, isFillable, rotationOrder } from '../core/canonical.js';
 import type { Family } from '../families/types.js';
 
 export interface SampleConfig {
@@ -490,130 +490,93 @@ export function sampleProgram(rng: Rng, cfg: SampleConfig): SampledProgram | nul
   return { program: { seedScene, bindings }, channels: chosen.map((c) => c.spec.channel) };
 }
 
-// ─── Programas conjuntistas ─────────────────────────────────────────────────
+// ─── Programas de relación ternaria ────────────────────────────────────────
 
 /**
- * Muestreo de un programa CONJUNTISTA (doc 03.4).
+ * Muestreo de un programa TERNARIO (doc 03.4).
  *
  * Es una vía distinta y no un caso particular de `sampleProgram`, por el motivo de
  * fondo: aquí no hay semilla que propagar. Dos de cada tres celdas son datos libres
  * y sólo la tercera es consecuencia, así que el muestreo produce celdas, no reglas.
  *
- * Las restricciones que hacen legible un ítem conjuntista, todas comprobadas aquí
- * porque construir es más barato que rechazar:
- *
- *  · **Ninguna celda vacía ni llena.** Un conjunto vacío no se ve, y uno completo
- *    no deja ver qué falta.
- *  · **`A ≠ B`.** Si las dos primeras coinciden, unión, intersección y diferencia
- *    dan el mismo resultado y el ítem no distingue entre operadores.
- *  · **`C ∉ {A, B}`.** Si el resultado es una copia de un operando, la lectura
- *    «se repite la primera casilla» compite con la conjuntista y suele ganarle en
- *    MDL: el ítem se rechazaría luego por ambiguo.
- *  · **Las tres filas usan repartos distintos.** Tres filas iguales son una sola
- *    demostración repetida.
+ * No sabe qué familias existen. La familia aporta su PLAN —qué relaciones admite y
+ * cómo es una celda libre suya— y aquí sólo se imponen las condiciones que valen
+ * para cualquier relación ternaria.
  */
 export interface SampledSetProgram {
   readonly program: RuleProgram;
   readonly op: TernaryOperatorId;
 }
 
-/** Densidad de ocupación según la dificultad: más posiciones, más que comparar. */
-function setSizeFor(difficulty: number, nSlots: number, rng: Rng): number {
-  // Mínimo 2: con un solo elemento no puede haber solape propio (algo compartido y
-  // algo propio a la vez), y sin solape propio las cuatro relaciones no se
-  // distinguen entre sí. El techo se acota además por la rejilla: sobre cuatro
-  // huecos, dos conjuntos de cuatro no dejan nada propio a ninguno.
-  const lo = 2;
-  const hi = Math.min(
-    difficulty <= 3 ? 3 : difficulty <= 6 ? 4 : 5,
-    Math.max(2, nSlots - 1),
-  );
-  return rng.range(lo, Math.max(lo, hi));
-}
-
-/**
- * Operador según la dificultad. El orden no es arbitrario: la unión es la lectura
- * que se intenta primero, y el XOR obliga a mantener dos condiciones a la vez.
- */
-function setOpFor(difficulty: number, rng: Rng): TernaryOperatorId {
-  if (difficulty <= 3) return 'SET_UNION';
-  if (difficulty <= 5) return rng.chance() ? 'SET_UNION' : 'SET_INTERSECT';
-  if (difficulty <= 7) return rng.pick<TernaryOperatorId>(['SET_INTERSECT', 'SET_XOR']);
-  return rng.pick<TernaryOperatorId>(['SET_XOR', 'SET_XOR', 'SET_DIFF']);
-}
-
-export function sampleSetProgram(rng: Rng, cfg: SampleConfig): SampledSetProgram | null {
+export function sampleTernaryProgram(rng: Rng, cfg: SampleConfig): SampledSetProgram | null {
   const family = cfg.family;
-  const lanes = family.lanes(family.axes[0] as Axis);
+  const axis = family.axes[0] as Axis;
+  const lanes = family.lanes(axis);
+  // La relación es posicional y ternaria: sobre carriles de otra longitud
+  // sencillamente no está definida.
   if (lanes.length === 0 || lanes.some((l) => l.length !== 3)) return null;
 
-  // Rejilla de posiciones: es la disposición en la que estos ítems son legibles.
-  // Sobre un anillo, «qué posiciones están ocupadas» se lee mucho peor.
-  //
-  // El tamaño de la rejilla es una palanca de dificultad REAL, no cosmética:
-  // comparar dos conjuntos sobre nueve posiciones exige nueve comprobaciones donde
-  // sobre cuatro exige cuatro. Y es además la ÚNICA fuente de variedad que tiene
-  // esta familia: con cuatro operadores en total, y sólo dos de ellos en el tramo
-  // alto, medir la variedad por la firma de reglas daba 2 firmas distintas en 75
-  // ejercicios. La forma de la rejilla es lo que hace que dos XOR no se parezcan.
-  const shapes: readonly Layout[] = cfg.targetDifficulty <= 3
-    ? [{ kind: 'grid', rows: 2, cols: 2 }, { kind: 'grid', rows: 2, cols: 3 }]
-    : cfg.targetDifficulty <= 6
-      ? [{ kind: 'grid', rows: 2, cols: 3 }, { kind: 'grid', rows: 3, cols: 2 }, { kind: 'grid', rows: 2, cols: 2 }]
-      : [{ kind: 'grid', rows: 3, cols: 3 }, { kind: 'grid', rows: 2, cols: 3 }, { kind: 'grid', rows: 3, cols: 2 }];
-  const layout = rng.pick(shapes);
-  const nSlots = slotCount(layout);
-  const opId = setOpFor(cfg.targetDifficulty, rng);
+  const plan = family.ternaryPlan?.(rng, cfg.targetDifficulty);
+  if (plan === undefined || plan === null || plan.ops.length === 0) return null;
+
+  const opId = rng.pick(plan.ops);
   const op = getTernary(opId);
-
-  const glyph: Glyph = rng.pick([{ kind: 'dot' }, { kind: 'square' }, { kind: 'circle' }] as const);
-  const all = Array.from({ length: nSlots }, (_, i) => i);
-
-  // Tamaño 1 y no 2: sobre una rejilla de tres columnas, un elemento de tamaño 2
-  // deja menos de dos unidades de hueco con el de al lado. En un ítem cuya única
-  // pregunta es QUÉ POSICIONES están ocupadas, que se toquen entre sí convierte la
-  // lectura en un ejercicio de agudeza visual.
-  const cellOf = (slots: readonly number[], tag: string): Scene => ({
-    layout,
-    items: [...slots].sort((x, y) => x - y).map((slot, i) =>
-      makeItem(`${tag}-${i}`, glyph, slot, { size: 1, fill: 4, tone: 2, stroke: 2 })),
-  });
+  // Las RIVALES son TODAS las relaciones de la misma clase, no sólo las que la
+  // familia muestrea en esta dificultad. El solver las prueba todas al buscar
+  // lecturas alternativas, así que filtrar por el repertorio del momento dejaba
+  // pasar tableros que una relación no muestreada explicaba igual de bien: la
+  // aceptación de `setgrid` subía al 75 %, por encima de la banda sana, porque el
+  // prefiltro era más laxo que la puerta.
+  const rivals = ternaryOperators().filter((o) => o.id !== opId && o.kind === op.kind);
 
   const free: Scene[] = [];
-  const rowKeys = new Set<string>();
+  const seenRows = new Set<string>();
 
   for (let r = 0; r < lanes.length; r++) {
     let placed = false;
 
-    for (let attempt = 0; attempt < 40 && !placed; attempt++) {
-      const sa = rng.shuffle(all).slice(0, setSizeFor(cfg.targetDifficulty, nSlots, rng));
-      const sb = rng.shuffle(all).slice(0, setSizeFor(cfg.targetDifficulty, nSlots, rng));
-      const A = new Set(sa);
-      const B = new Set(sb);
-      if (setsEqual(A, B)) continue;
+    for (let attempt = 0; attempt < 60 && !placed; attempt++) {
+      const a = plan.freeCell(rng);
+      const b = plan.freeCell(rng);
+      if (a === null || b === null) continue;
 
-      // SOLAPE PROPIO: los dos conjuntos comparten algo y cada uno tiene algo
-      // propio. Es la condición que hace que las CUATRO relaciones den resultados
-      // distintos en esta fila, y por tanto que la evidencia identifique cuál es.
+      const c = op.derive(a, b);
+      if (c === null) continue;
+
+      const ka = canonicalKey(a);
+      const kb = canonicalKey(b);
+      const kc = canonicalKey(c);
+
+      // Si los dos operandos coinciden, casi todas las relaciones dan lo mismo.
+      if (ka === kb) continue;
+      // Si el resultado copia un operando, «se repite la primera casilla» compite
+      // con la relación y suele ganarle en MDL: el ítem se rechazaría por ambiguo.
+      if (kc === ka || kc === kb) continue;
+
+      // LA CONDICIÓN QUE HACE VÁLIDO EL ÍTEM: la evidencia identifica la relación.
       //
-      // Sin ella el generador producía tableros donde XOR y unión coinciden en las
-      // dos filas de ejemplo (ocurre siempre que los operandos son disjuntos): el
-      // solver los rechazaba por ambiguos —con razón, porque un humano tampoco
-      // podría distinguirlos— y eran más de la mitad de los rechazos en dificultad
-      // alta. Comprobarlo al muestrear es gratis; descubrirlo en la puerta G5
-      // cuesta construir el ítem entero para tirarlo.
-      const inter = [...A].filter((v) => B.has(v)).length;
-      if (inter === 0 || inter === A.size || inter === B.size) continue;
+      // Empezó siendo una condición específica de los conjuntistas —«solape
+      // propio»: que los dos conjuntos compartan algo y cada uno tenga algo suyo—
+      // deducida a mano para que las cuatro relaciones dieran resultados distintos.
+      // Pero esa era la consecuencia, no el principio. Enunciado de forma general
+      // vale para cualquier repertorio, incluido el aritmético, y se comprueba solo:
+      // ninguna rival puede producir la misma tercera casilla.
+      //
+      // Sin esto, el generador producía tableros donde XOR y unión coinciden en las
+      // dos filas de ejemplo. El solver los rechazaba por ambiguos —con razón,
+      // porque un humano tampoco podría distinguirlos— y eran más de la mitad de
+      // los rechazos en dificultad alta. Comprobarlo al muestrear es gratis;
+      // descubrirlo en la puerta G5 cuesta construir el ítem entero para tirarlo.
+      if (rivals.some((rv) => {
+        const d = rv.derive(a, b);
+        return d !== null && canonicalKey(d) === kc;
+      })) continue;
 
-      const C = op.combine(A, B);
-      if (C.size === 0 || C.size === nSlots) continue;
-      if (setsEqual(C, A) || setsEqual(C, B)) continue;
+      const rowKey = `${ka}|${kb}`;
+      if (seenRows.has(rowKey)) continue;
+      seenRows.add(rowKey);
 
-      const key = [[...A].sort(), [...B].sort()].map((v) => v.join(',')).join('|');
-      if (rowKeys.has(key)) continue;
-      rowKeys.add(key);
-
-      free.push(cellOf(sa, `r${r}c0`), cellOf(sb, `r${r}c1`));
+      free.push(a, b);
       placed = true;
     }
     if (!placed) return null;
@@ -621,22 +584,20 @@ export function sampleSetProgram(rng: Rng, cfg: SampleConfig): SampledSetProgram
 
   const seedScene = free[0] as Scene;
   return {
-    program: {
-      seedScene,
-      bindings: [],
-      ternary: { op: opId, axis: family.axes[0] as Axis, freeCells: free },
-    },
+    program: { seedScene, bindings: [], ternary: { op: opId, axis, freeCells: free } },
     op: opId,
   };
 }
 
 /**
  * Punto de entrada único del muestreo. Despacha según la clase de programa que la
- * FAMILIA declara, de modo que ni el generador ni ninguna otra capa necesitan
- * saber qué familias existen.
+ * FAMILIA declara, de modo que ni el generador ni ninguna otra capa necesitan saber
+ * qué familias existen.
  */
 export function sampleFor(
   rng: Rng, cfg: SampleConfig,
 ): SampledProgram | SampledSetProgram | null {
-  return cfg.family.programKind === 'ternary' ? sampleSetProgram(rng, cfg) : sampleProgram(rng, cfg);
+  return cfg.family.programKind === 'ternary'
+    ? sampleTernaryProgram(rng, cfg)
+    : sampleProgram(rng, cfg);
 }

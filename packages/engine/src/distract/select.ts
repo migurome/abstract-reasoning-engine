@@ -19,7 +19,7 @@ import type { Scene } from '../core/scene.js';
 import type { RuleProgram } from '../rules/types.js';
 import type { Family } from '../families/types.js';
 import { buildElimination, type EliminationMatrix } from '../quality/elimination.js';
-import { checkAnticues } from '../quality/anticue.js';
+import { checkAnticues, governedFeatures } from '../quality/anticue.js';
 import type { Candidate } from './distractors.js';
 
 const MAX_POOL = 18;
@@ -57,6 +57,10 @@ export function selectDistractors(
 
   let best: Selection | null = null;
 
+  // Los rasgos que la propia lógica gobierna no son pistas superficiales (doc 07.5).
+
+  const governed = governedFeatures(program);
+
   for (const combo of combinations(pool, k)) {
     // Todas las opciones distintas entre sí (puerta G4, nivel simbólico).
     const keys = new Set([canonicalKey(key), ...combo.map((c) => canonicalKey(c.scene))]);
@@ -72,7 +76,7 @@ export function selectDistractors(
     if (elim.decorativeBindings.length > 0) continue;
 
     // ANTI-PISTA.
-    const anticue = checkAnticues(options, 0);
+    const anticue = checkAnticues(options, 0, governed);
     if (!anticue.ok) continue;
 
     // DIVERSIDAD DE ERRORES (restricción dura, doc 07.3): dos distractores con la

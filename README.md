@@ -23,6 +23,7 @@ que la respuesta marcada es correcta y de que ninguna otra lo es.
 | 8 | Lectura de conjunto: `H` reconoce el movimiento del conjunto, no sólo el de cada elemento | ✅ |
 | — | Techo y variedad de las matrices: 4 canales biaxiales, 5ª lógica, rejillas conjuntistas | ✅ |
 | — | Hash de contenido de 64 bits con deduplicación real; saneado de la entrada del cliente | ✅ |
+| 9 | Operadores aritméticos (`+`, `−`) y familia `countgrid` | ✅ |
 | 8+ | MAP-Elites, IRT 2PL, correspondencia más allá del coste mínimo | pendiente |
 
 79 tests en verde: propiedades, gauntlet de generación, arquitectura y renderizado —
@@ -33,11 +34,12 @@ pedida y la estimada:
 
 | Familia | Aceptación | r | Rango de dificultad |
 |---|---|---|---|
-| `series` | 35,2 % | 0,87 | 1–10 |
-| `grid 2×2` | 45,7 % | 0,75 | 2–10 |
+| `series` | 37,7 % | 0,77 | 1–10 |
+| `grid 2×2` | 46,3 % | 0,71 | 2–10 |
 | `grid 3×3` | 44,6 % | 0,78 | 3–10 |
 | `analogy` | 39,9 % | 0,89 | 2–10 |
-| `setgrid` | 67,2 % | 0,86 | 6–9 |
+| `setgrid` | 87,0 % | 0,85 | 6–9 |
+| `countgrid` | 33,8 % | 0,60 | 6–8 |
 
 Ninguna familia cubre la escala entera, y no es un defecto de calibración sino de formato. Una
 matriz sin regla de columna repite la primera columna en todas las filas, así que dos lógicas son
@@ -47,9 +49,12 @@ simplifique. La escala se mantiene global a propósito —un 6 significa lo mism
 familias— porque es lo que necesitan el Elo y la selección adaptativa, que eligen el siguiente
 ítem del banco entero.
 
-Todas las familias están dentro de la banda sana de aceptación (20-70 %). Que una tasa demasiado
-alta es tan mala señal como una demasiado baja no es una frase hecha: `setgrid` estuvo en 71,6 % y
-la causa resultó ser real —le faltaba variedad geométrica— no una puerta laxa.
+El 87 % de `setgrid` está muy por encima de la banda sana (20-70 %), y que una tasa demasiado alta
+sea tan mala señal como una demasiado baja no es una frase hecha. Medido por motivo de rechazo,
+resultó que en esa familia **G1 a G5 no descartan nada**: sólo rechazan el anti-pistas y los
+distractores. Eso admite dos explicaciones —muestreador constructivo o puerta rota— y la diferencia
+no se resuelve razonando, así que hay un fichero de tests que rompe tableros a propósito para
+comprobar que las puertas siguen cazándolos. Lo están.
 
 ## Uso
 

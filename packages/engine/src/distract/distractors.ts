@@ -154,22 +154,22 @@ function setCandidates(
   const b = cells[lane[1] as number];
   if (a === undefined || b === undefined) return;
 
-  const sa = slotsOf(a);
-  const sb = slotsOf(b);
-
-  // M12 · cada una de las otras relaciones sobre los mismos operandos.
+  // M12 · las otras relaciones DEL MISMO TIPO sobre los mismos operandos. Un ítem
+  // de conteo se equivoca sumando o restando, no intersecando posiciones.
+  const intended = getTernary(t.op);
   for (const other of ternaryOperators()) {
-    if (other.id === t.op) continue;
-    const r = other.combine(sa, sb);
-    if (r.size === 0) continue;
-    push(sceneFromSlots(a, r, 'dx'), 'SET_WRONG_OP', -1);
+    if (other.id === t.op || other.kind !== intended.kind) continue;
+    // En los dos órdenes: una relación no conmutativa como la resta no es
+    // representable en uno de ellos («1 menos 3» no da figura), y entonces el
+    // ejercicio se quedaba sin ningún distractor de operación equivocada. Quien se
+    // confunde de operación resta en la dirección que le sale.
+    push(other.derive(a, b), 'SET_WRONG_OP', -1);
+    push(other.derive(b, a), 'SET_WRONG_OP', -1);
   }
 
-  // M13 · la relación correcta con los operandos al revés.
-  {
-    const r = getTernary(t.op).combine(sb, sa);
-    if (r.size > 0) push(sceneFromSlots(a, r, 'dy'), 'SET_OPERANDS_SWAPPED', -1);
-  }
+  // M13 · la relación correcta con los operandos al revés. Sólo cambia algo en las
+  // no conmutativas —diferencia y resta— y ahí engaña mucho.
+  push(intended.derive(b, a), 'SET_OPERANDS_SWAPPED', -1);
 
 
   // M14 · copiar un operando.
@@ -179,14 +179,27 @@ function setCandidates(
   // M15 · la relación CORRECTA aplicada a la fila equivocada. Es el error de quien
   // ha entendido la lógica y se ha despistado de línea, y produce un conjunto de
   // tamaño parecido al de la clave, que es justo lo que hace falta aquí.
-  const op = getTernary(t.op);
   for (const other of family.lanes(t.axis)) {
     if (other[2] === family.unknownIndex) continue;
     const oa = cells[other[0] as number];
     const ob = cells[other[1] as number];
     if (oa === undefined || ob === undefined) continue;
-    const r = op.combine(slotsOf(oa), slotsOf(ob));
-    if (r.size > 0) push(sceneFromSlots(a, r, 'dv'), 'WRONG_SELECTOR', -1);
+    push(intended.derive(oa, ob), 'WRONG_SELECTOR', -1);
+  }
+
+  // M16 · la relación aplicada a la COLUMNA que desemboca en la incógnita, en vez
+  // de a su fila. Es la confusión de quien ha entendido la lógica y se ha
+  // despistado de dirección, y aporta una etiqueta de error que ninguna otra
+  // mutación cubre: en las familias aritméticas sólo hay cuatro etiquetas
+  // disponibles y se exigen cuatro distintas, así que sin ésta no había margen.
+  {
+    const cols = family.cellCount === 9 ? [2, 5] : [];
+    const ca = cells[cols[0] ?? -1];
+    const cb = cells[cols[1] ?? -1];
+    if (ca !== undefined && cb !== undefined) {
+      push(intended.derive(ca, cb), 'WRONG_AXIS', -1);
+      push(intended.derive(cb, ca), 'WRONG_AXIS', -1);
+    }
   }
 
   // Perturbaciones locales. Las de INTERCAMBIO (una posición por otra) conservan el
@@ -200,25 +213,54 @@ function setCandidates(
   const freeSlots = Array.from({ length: nSlots }, (_, i) => i).filter((i) => !occupied.has(i));
   const usedSlots = [...occupied];
 
-  for (const out of rng.shuffle(usedSlots)) {
-    for (const inn of rng.shuffle(freeSlots)) {
-      const swapped = new Set(occupied);
-      swapped.delete(out);
-      swapped.add(inn);
-      push(sceneFromSlots(key, swapped, `ds${out}-${inn}`), 'LOCAL_PERTURBATION', -1);
+  // Los INTERCAMBIOS conservan el cardinal y sólo valen en una lógica de posiciones.
+  //
+  // En una lógica de conteo serían un distractor que el enunciado no descarta: si la
+  // regla dice «tantos elementos como las dos primeras juntas», una opción con ese
+  // número de elementos colocados de otra forma LA CUMPLE. El motor la distinguiría
+  // por su clave canónica y la daría por incorrecta, pero la explicación que lee el
+  // usuario diría lo contrario. Un distractor tiene que ser falso por la lógica
+  // ENUNCIADA, no por un detalle que la explicación no menciona.
+  if (intended.kind === 'set') {
+    for (const out of rng.shuffle(usedSlots)) {
+      for (const inn of rng.shuffle(freeSlots)) {
+        const swapped = new Set(occupied);
+        swapped.delete(out);
+        swapped.add(inn);
+        push(sceneFromSlots(key, swapped, `ds${out}-${inn}`), 'LOCAL_PERTURBATION', -1);
+      }
     }
   }
 
-  if (freeSlots.length > 0) {
-    const add = new Set(occupied);
-    add.add(rng.pick(freeSlots));
-    push(sceneFromSlots(key, add, 'dz'), 'LOCAL_PERTURBATION', -1);
+  // Contar uno de más o uno de menos: el error de conteo, no de lógica. En una
+  // familia aritmética se reconstruye rellenando por orden, que es la convención
+  // con la que se dibuja todo el tablero; dejar un hueco sería otra figura.
+  const nudge = (size: number): void => {
+    if (size < 1 || size > nSlots) return;
+    const slots = intended.kind === 'count'
+      ? new Set(Array.from({ length: size }, (_, i) => i))
+      : nudgedSlots(occupied, freeSlots, usedSlots, size, rng);
+    if (slots === null) return;
+    push(sceneFromSlots(key, slots, `dn${size}`), 'LOCAL_PERTURBATION', -1);
+  };
+  nudge(occupied.size + 1);
+  nudge(occupied.size - 1);
+}
+
+/** Añade o quita una posición al azar conservando el resto. */
+function nudgedSlots(
+  occupied: ReadonlySet<number>, freeSlots: readonly number[], usedSlots: readonly number[],
+  size: number, rng: Rng,
+): Set<number> | null {
+  const out = new Set(occupied);
+  if (size > occupied.size) {
+    if (freeSlots.length === 0) return null;
+    out.add(rng.pick(freeSlots));
+  } else {
+    if (usedSlots.length <= 1) return null;
+    out.delete(rng.pick(usedSlots));
   }
-  if (occupied.size > 1) {
-    const drop = new Set(occupied);
-    drop.delete(rng.pick(usedSlots));
-    push(sceneFromSlots(key, drop, 'dw'), 'LOCAL_PERTURBATION', -1);
-  }
+  return out;
 }
 
 export function generateCandidates(

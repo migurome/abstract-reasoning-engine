@@ -19,7 +19,7 @@ import { it } from 'vitest';
 import { DEFAULT_CONFIG, generateBatch } from '../packages/engine/src/generate/generator.js';
 import type { FamilyId } from '../packages/engine/src/families/types.js';
 
-const FAMILIES: FamilyId[] = ['series', 'grid2x2', 'grid3x3', 'analogy', 'setgrid'];
+const FAMILIES: FamilyId[] = ['series', 'grid2x2', 'grid3x3', 'analogy', 'setgrid', 'countgrid'];
 const TARGETS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 const PER_TARGET = 40;
 

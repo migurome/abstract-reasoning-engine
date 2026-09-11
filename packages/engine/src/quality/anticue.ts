@@ -62,11 +62,43 @@ export interface AnticueReport {
   readonly ok: boolean;
 }
 
-export function checkAnticues(options: readonly Scene[], keyIndex: number): AnticueReport {
+/**
+ * Rasgos que dejan de ser SUPERFICIALES cuando la lógica del ejercicio los gobierna.
+ *
+ * El test de singleton pregunta si se puede marcar la clave sin razonar. Eso exige
+ * que el rasgo sea ajeno a la lógica: si la clave es la única con tres elementos y
+ * la regla habla de tamaños, quien cuente acierta sin entender nada. Pero si la
+ * regla ES «la tercera casilla tiene tantos elementos como las dos primeras
+ * juntas», entonces contar NO es una pista superficial: es resolver el ejercicio.
+ *
+ * Sin esta distinción, una familia aritmética resultaba imposible de generar —todas
+ * sus opciones difieren precisamente en el número de elementos, así que las cinco
+ * son singletons y la clave también— y el rechazo `SINGLETON_KEY` se llevaba el
+ * 18 % de los intentos acusando a la lógica de ser una pista.
+ *
+ * Sólo se declaran los rasgos que la aritmética del conteo determina por completo.
+ * Los conjuntistas NO entran: gobiernan qué posiciones se ocupan, y el número de
+ * elementos es una consecuencia, así que ahí contar sigue siendo un atajo y conviene
+ * que los distractores lo cierren.
+ */
+const COUNT_FEATURES: readonly string[] = ['nº de elementos', 'slots ocupados', 'tinta total'];
+
+export function governedFeatures(program: { ternary?: { op: string }; bindings: readonly { channel: unknown }[] }): ReadonlySet<string> {
+  const out = new Set<string>();
+  const arithmetic = program.ternary !== undefined && program.ternary.op.startsWith('COMBINE_');
+  const countRule = program.bindings.some((b) => b.channel === 'count');
+  if (arithmetic || countRule) for (const f of COUNT_FEATURES) out.add(f);
+  return out;
+}
+
+export function checkAnticues(
+  options: readonly Scene[], keyIndex: number, governed: ReadonlySet<string> = new Set(),
+): AnticueReport {
   const keySingletons: string[] = [];
   const distractorSingletons: { index: number; feature: string }[] = [];
 
   for (const feat of SURFACE_FEATURES) {
+    if (governed.has(feat.name)) continue;
     const values = options.map(feat.of);
     const counts = new Map<string, number>();
     for (const v of values) counts.set(v, (counts.get(v) ?? 0) + 1);

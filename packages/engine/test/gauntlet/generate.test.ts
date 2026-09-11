@@ -12,7 +12,7 @@ import { DEFAULT_CONFIG, generate, generateBatch } from '../../src/generate/gene
 import type { Exercise } from '../../src/generate/generator.js';
 import { canonicalKey } from '../../src/core/canonical.js';
 import { buildElimination } from '../../src/quality/elimination.js';
-import { checkAnticues } from '../../src/quality/anticue.js';
+import { checkAnticues, governedFeatures } from '../../src/quality/anticue.js';
 import { solveBoard } from '../../src/solve/solver.js';
 import { programExplainsAll } from '../../src/rules/apply.js';
 import { allFamilies, getFamily } from '../../src/families/registry.js';
@@ -56,8 +56,10 @@ function checkInvariants(e: Exercise): Violation[] {
     add('I27', `lógicas decorativas: ${elim.decorativeBindings.join(',')}`);
   }
 
-  // I28 · la clave no destaca por ningún rasgo superficial
-  const anticue = checkAnticues(scenes, e.keyIndex);
+  // I28 · la clave no destaca por ningún rasgo SUPERFICIAL. Los que la propia
+  // lógica gobierna no lo son: si la regla es «cada casilla gana un elemento»,
+  // contar no es un atajo, es resolver el ejercicio (doc 07.5).
+  const anticue = checkAnticues(scenes, e.keyIndex, governedFeatures(e.program));
   if (anticue.keySingletons.length > 0) {
     add('I28', `la clave es única en: ${anticue.keySingletons.join(', ')}`);
   }
@@ -99,7 +101,7 @@ function checkInvariants(e: Exercise): Violation[] {
 }
 
 describe('gauntlet de generación', () => {
-  const FAMILIES: FamilyId[] = ['series', 'grid2x2', 'grid3x3', 'analogy', 'setgrid'];
+  const FAMILIES: FamilyId[] = ['series', 'grid2x2', 'grid3x3', 'analogy', 'setgrid', 'countgrid'];
 
   for (const familyId of FAMILIES) {
     it(`familia ${familyId}: sin violaciones en ningún nivel de dificultad`, () => {

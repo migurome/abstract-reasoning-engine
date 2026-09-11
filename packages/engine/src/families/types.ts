@@ -23,8 +23,18 @@
 import type { Result } from '../core/result.js';
 import type { Scene } from '../core/scene.js';
 import type { Axis, RuleProgram } from '../rules/types.js';
+import type { TernaryOperatorId } from '../rules/ternary.js';
+import type { Rng } from '../core/rng.js';
 
-export type FamilyId = 'series' | 'grid2x2' | 'grid3x3' | 'analogy' | 'setgrid';
+export type FamilyId = 'series' | 'grid2x2' | 'grid3x3' | 'analogy' | 'setgrid' | 'countgrid';
+
+/** Plan de muestreo de una familia ternaria: qué relaciones y con qué celdas. */
+export interface TernaryPlan {
+  /** Repertorio admisible, ya filtrado por dificultad. */
+  readonly ops: readonly TernaryOperatorId[];
+  /** Una celda LIBRE: los datos de entrada de la relación, no su consecuencia. */
+  freeCell(rng: Rng): Scene | null;
+}
 
 export interface Family {
   readonly id: FamilyId;
@@ -70,6 +80,20 @@ export interface Family {
    * familia conjuntista funciona sin editar una sola línea fuera de `families/`.
    */
   readonly programKind?: 'serial' | 'ternary';
+
+  /**
+   * Cómo se muestrea un ejercicio de relación ternaria en esta familia.
+   *
+   * Lo declara la familia porque es ella quien sabe qué operadores admite y cómo
+   * son sus celdas libres: los conjuntistas necesitan una rejilla de posiciones,
+   * los aritméticos una fila rellenada por orden. Sin esto, el muestreador
+   * necesitaría una rama por familia, que es justo el acoplamiento que la capa de
+   * familias existe para evitar — y que ya se coló una vez en el generador.
+   *
+   * La disposición se fija aquí, una vez por ejercicio, y todas las celdas la
+   * comparten: si cada celda eligiera la suya, el tablero no sería comparable.
+   */
+  ternaryPlan?(rng: Rng, difficulty: number): TernaryPlan | null;
 
   /** Carriles del eje: cada uno, una lista ordenada de índices de celda. */
   lanes(axis: Axis): readonly (readonly number[])[];

@@ -25,7 +25,7 @@
 import { COUNT_SIZE, channelSize, getChannel, isItemChannel, sceneCount, type ItemChannel } from '../core/channels.js';
 import { getOperator } from '../rules/registry.js';
 import type { Binding, RuleProgram, TernaryBinding } from '../rules/types.js';
-import { getTernary, setsEqual, slotsOf } from '../rules/ternary.js';
+import { getTernary, ternaryHolds } from '../rules/ternary.js';
 import { resolveSelector } from '../rules/types.js';
 import type { Item, Scene } from '../core/scene.js';
 import type { Family } from '../families/types.js';
@@ -117,7 +117,7 @@ export function satisfiesTernary(
   const a = cells[lane[0] as number];
   const b = cells[lane[1] as number];
   if (a === undefined || b === undefined) return false;
-  return setsEqual(getTernary(t.op).combine(slotsOf(a), slotsOf(b)), slotsOf(option));
+  return ternaryHolds(getTernary(t.op), a, b, option);
 }
 
 export function buildElimination(

@@ -149,3 +149,40 @@ usuarios, esta estructura permite, sin trabajo adicional:
 - **Detección de ítems rotos en producción**: un distractor elegido por usuarios de alta habilidad
   con más frecuencia que la clave es la firma inequívoca de un ítem con doble solución que se
   escapó de la validación. Se monitoriza con la correlación biserial puntual (doc 08).
+
+
+## 7.7 Un distractor tiene que ser falso por la lógica ENUNCIADA
+
+La regla parece obvia y se incumplió en cuanto apareció la primera familia aritmética.
+
+Los distractores de las familias ternarias incluían perturbaciones que **conservan el cardinal**:
+cambiar un elemento de sitio sin cambiar cuántos hay. En una lógica de posiciones son excelentes,
+y de hecho son necesarias — sin ellas la clave es la única opción con ese número de elementos y se
+acierta contando, sin razonar (doc 07.5).
+
+En una lógica de conteo son inadmisibles. Si la regla dice «la tercera casilla tiene tantos
+elementos como las dos primeras juntas», una opción con ese número colocado de otra forma **la
+cumple**. El motor la distinguiría por su clave canónica y la daría por incorrecta, pero la
+explicación que lee el usuario diría lo contrario. Un ejercicio así no es difícil, es injusto.
+
+De ahí que el operador declare su clase (`set` o `count`) y que las mutaciones la consulten:
+
+| Mutación | `set` | `count` |
+|---|---|---|
+| M12 · operación equivocada | las otras conjuntistas | las otras aritméticas |
+| M13 · operandos invertidos | sí | sí |
+| M14 · copia de un operando | sí | sí |
+| M15 · relación en la fila equivocada | sí | sí |
+| M16 · relación en la columna equivocada | sí | sí |
+| Perturbación que **conserva** el cardinal | sí | **no** |
+| Perturbación que **cambia** el cardinal | sí | sí, rellenando por orden |
+
+M16 nació de una restricción y no de una idea: la selección exige cuatro etiquetas de error
+DISTINTAS (§7.3), y una familia aritmética sólo disponía de cuatro, así que cualquier mutación que
+fallara dejaba el ítem sin salida. Aplicar la relación a la columna que desemboca en la incógnita
+es el despiste de quien ha entendido la lógica y se ha equivocado de dirección — plausible, y con
+etiqueta propia.
+
+Queda una asimetría que conviene tener presente: en `countgrid` el rechazo dominante sigue siendo
+`NOT_ENOUGH_DISTRACTORS` (el 71 % de los intentos). No es un defecto sino el precio de haber
+retirado toda una clase de distractores por ser injusta.

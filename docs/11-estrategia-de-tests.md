@@ -260,6 +260,32 @@ protegen los datos con los que se entrenarán el IRT y el modelo de arranque en 
 así que valen tanto: un dato corrupto que parece bueno no produce ningún error, sólo
 un modelo peor del que nadie sospecha.
 
+## 11.11 Tests de que el validador sabe decir que NO
+
+```
+I47  la suma y la resta lo son del NÚMERO de elementos
+I48  el resultado se rellena por orden, o la regla no determinaría la figura
+I49  una relación de conteo no distingue dos colocaciones del mismo número
+```
+
+Y un fichero aparte, `test/gauntlet/gates.test.ts`, que merece explicación porque su valor crece
+cuanto mejor funciona el generador.
+
+Las familias de relación ternaria llegaron al 87 % de aceptación. Medido por motivo de rechazo,
+sólo rechazan el anti-pistas y la selección de distractores: **G1 a G5 no descartan nada**. Eso
+admite dos explicaciones —que el muestreador construya tableros ya válidos, o que una puerta se
+haya roto— y la diferencia no se resuelve razonando sino rompiendo un tablero a propósito:
+
+- se pone un distractor donde iba la clave, y G3 debe dejar de ver una única opción satisfactoria;
+- se le quita un elemento a la clave, y G5 debe dejar de dar `UNIQUE`;
+- se le cambia la forma sólo a la clave, y el anti-pistas debe detectar que destaca;
+- se cruza la relación de una familia con el tablero de otra, para que `ternaryHolds` no sea
+  vacíamente cierto — si lo fuera, las tres comprobaciones anteriores pasarían sin significar nada.
+
+Es la contrapartida necesaria de mover la validación al muestreador. Comprobar al construir es más
+barato que construir para tirar, pero deja las puertas sin ejercitar, y una puerta que nunca
+rechaza nada es indistinguible de una rota hasta que alguien la prueba.
+
 ## 11.7 Cobertura objetivo
 
 | Módulo | Cobertura mínima | Tipo dominante |

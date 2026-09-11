@@ -97,7 +97,8 @@ niveles 5–10 a cubrir de 1 a 10.
 | `grid 2×2` | 0,75 | 2–10 | 9/10 |
 | `grid 3×3` | 0,78 | 3–10 | 8/10 |
 | `analogy` | 0,89 | 2–10 | 9/10 |
-| `setgrid` | 0,86 | 6–9 | 4/10 |
+| `setgrid` | 0,85 | 6–9 | 4/10 |
+| `countgrid` | 0,60 | 6–8 | 2/10 |
 
 Dos observaciones que la tabla hace visibles y conviene no maquillar:
 
@@ -109,6 +110,12 @@ Dos observaciones que la tabla hace visibles y conviene no maquillar:
   por familia subiría la r de las matrices de inmediato, pero el número dejaría de ser comparable
   entre familias — y es justo la comparabilidad lo que necesitan el Elo y la selección adaptativa,
   que eligen el siguiente ítem del banco entero sin mirar de qué familia viene.
+
+- **`countgrid` es la familia más estrecha: 6-8, dos niveles.** La dificultad sale casi entera del
+  operador —sumar es la lectura que todos intentan primero, restar no— y el ancho de la fila apenas
+  mueve la aguja: contar siete puntos en vez de cinco es algo más lento, no otro problema. Subir el
+  peso de la complejidad visual daría un número mejor y sería exactamente el ajuste cosmético que
+  este documento rechaza en la sección anterior. Su valor está en la variedad de TIPO de ejercicio.
 
 - **`setgrid` ocupa 6-9 y no baja.** No es un defecto de calibración: un ítem conjuntista exige
   calcular una relación entre dos conjuntos, y eso no es una tarea de dificultad 2 por mucho que

@@ -75,7 +75,10 @@ type StoredDerivation = {
 function ruleSignature(e: Exercise): string {
   if (e.program.ternary !== undefined) {
     const l = e.cells[0]?.layout;
-    const shape = l !== undefined && l.kind === 'grid' ? `${l.rows}x${l.cols}` : 'n/a';
+    const shape = l === undefined ? 'n/a'
+      : l.kind === 'grid' ? `${l.rows}x${l.cols}`
+      : l.kind === 'row' ? `fila${l.n}`
+      : l.kind;
     return `${e.program.ternary.op}@${shape}`;
   }
   return e.program.bindings
@@ -162,7 +165,7 @@ function toSaveInput(e: Exercise): Parameters<typeof saveExercise>[1] {
  * Idempotente: `saveExercise` usa INSERT OR IGNORE y las seeds son deterministas,
  * así que llamarlo dos veces no duplica nada.
  */
-const FAMILIES: FamilyId[] = ['series', 'grid2x2', 'grid3x3', 'analogy', 'setgrid'];
+const FAMILIES: FamilyId[] = ['series', 'grid2x2', 'grid3x3', 'analogy', 'setgrid', 'countgrid'];
 const LEVELS = [2, 4, 6, 8, 10];
 
 /**

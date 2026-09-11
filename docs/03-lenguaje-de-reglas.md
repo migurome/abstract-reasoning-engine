@@ -241,34 +241,75 @@ propia semántica. La interfaz real es mucho más pequeña:
 ```ts
 export interface TernaryOperator {
   readonly id: TernaryOperatorId;
+  readonly kind: 'set' | 'count';
   readonly cost: number;
-  combine(a: ReadonlySet<number>, b: ReadonlySet<number>): Set<number>;
   readonly text: string;
+  /** Celda que la relación exige en tercer lugar. `null` si no es representable. */
+  derive(a: Scene, b: Scene): Scene | null;
 }
 ```
 
-| Op | Coste | Relación |
-|---|---|---|
-| `SET_UNION` | 4 | `C = A ∪ B` |
-| `SET_INTERSECT` | 5 | `C = A ∩ B` |
-| `SET_XOR` | 6 | `C = A △ B` |
-| `SET_DIFF` | 7 | `C = A ∖ B` |
+La interfaz es **a nivel de escena**, y la primera versión no lo era. Cuando los
+únicos ternarios eran conjuntistas, `combine(Set, Set): Set` parecía natural — y ese
+tipo se filtró a seis sitios del motor. En cuanto apareció un ternario ARITMÉTICO,
+que relaciona cuántos elementos hay y no qué huecos ocupan, dejó de valer. Es el
+coste habitual de tipar una abstracción por su primer caso de uso.
+
+`derive` es además la ÚNICA primitiva: `ternaryHolds` se deduce de ella comparando
+claves canónicas. Si fueran dos funciones podrían discrepar, y entonces el generador
+construiría tableros que el validador no reconoce — o peor, al revés.
+
+#### La convención de orden, sin la cual la regla no determina la figura
+
+«La tercera casilla tiene tantos elementos como las dos primeras juntas» fija el
+CUÁNTOS pero no el DÓNDE. Sin una disposición convenida, cualquier colocación con
+ese número cumpliría el enunciado y habría media docena de opciones igual de
+defendibles. Por eso los aritméticos rellenan desde el principio de la fila, y por
+eso sus distractores **no pueden conservar el cardinal**: una opción con el número
+correcto colocada de otra forma sería falsa para el motor —que la distingue por su
+clave canónica— y verdadera para la explicación que lee el usuario. Un distractor
+tiene que ser falso por la lógica ENUNCIADA.
+
+| Op | Clase | Coste | Relación |
+|---|---|---|---|
+| `SET_UNION` | `set` | 4 | `C = A ∪ B` |
+| `SET_INTERSECT` | `set` | 5 | `C = A ∩ B` |
+| `SET_XOR` | `set` | 6 | `C = A △ B` |
+| `SET_DIFF` | `set` | 7 | `C = A ∖ B` |
+| `COMBINE_ADD` | `count` | 4 | `|C| = |A| + |B|` |
+| `COMBINE_SUB` | `count` | 6 | `|C| = |A| − |B|` |
+
+La **clase** no es una etiqueta decorativa: dice de qué habla la relación, y con ello
+cuáles son sus RIVALES. Quien resuelve un ítem de conteo prueba a sumar y a restar;
+no se le ocurre intersecar posiciones, porque las posiciones no están en juego.
+Ofrecerle esa opción no sería un distractor plausible — y además era
+contraproducente: sobre una fila rellenada por orden, la unión y la intersección
+devuelven exactamente los operandos, así que el candidato colapsaba con el de
+«copia una casilla» y el ítem se quedaba sin variedad de errores.
 
 Los costes no son iguales, y la diferencia es psicológica y no formal: la unión es la lectura que
 primero se intenta, la intersección la segunda, y el XOR obliga a mantener dos condiciones a la
 vez. La diferencia, además, es la única **no conmutativa**, lo que obliga a fijarse en cuál de las
 dos casillas va primero: por eso es la más cara.
 
-#### La condición de solape propio
+#### La condición que hace válido un ítem ternario
 
-Un ítem conjuntista sólo es válido si la evidencia identifica CUÁL de las cuatro relaciones es la
-suya. La condición que lo garantiza es sorprendentemente limpia:
+Un ítem ternario sólo es válido si la evidencia identifica CUÁL de las relaciones es la suya:
 
-> En cada fila, `A ∩ B ≠ ∅`, `A ∖ B ≠ ∅` y `B ∖ A ≠ ∅`.
+> En cada carril, ninguna relación RIVAL produce la misma tercera casilla.
 
-Con solape propio, las cuatro relaciones dan resultados **distintos dos a dos** en esa fila (está
-demostrado como invariante I37). Sin él no: si los operandos son disjuntos, `A ∪ B = A △ B` y el
-ítem no puede decidir entre las dos lecturas — y un humano tampoco podría (invariante I38).
+Empezó siendo una condición específica de los conjuntistas —«solape propio»: que los dos conjuntos
+compartan algo y cada uno tenga algo suyo— deducida a mano para que las cuatro relaciones dieran
+resultados distintos (invariante I37). Con operandos disjuntos falla: `A ∪ B = A △ B` y el ítem no
+puede decidir entre las dos lecturas, ni un humano tampoco (invariante I38).
+
+Pero el solape propio era la **consecuencia**, no el principio. Enunciada de forma general, la
+condición vale para cualquier repertorio —incluido el aritmético, donde «solapar» no significa
+nada— y se comprueba sola, sin razonar caso por caso.
+
+Las rivales son **todas** las relaciones de la misma clase, no sólo las que la familia muestrea en
+esa dificultad: el solver las prueba todas al buscar lecturas alternativas, así que filtrar por el
+repertorio del momento dejaría el prefiltro más laxo que la puerta.
 
 El generador lo comprueba al muestrear. Antes de imponerlo, más de la mitad de los rechazos en
 dificultad alta eran ambigüedades de este tipo, detectadas correctamente por la puerta G5 pero

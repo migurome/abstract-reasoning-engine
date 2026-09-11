@@ -111,7 +111,7 @@ it('genera out/demo.html', () => {
   const all: Exercise[] = [];
   const stats: string[] = [];
 
-  const families: FamilyId[] = ['series', 'grid2x2', 'grid3x3', 'analogy', 'setgrid'];
+  const families: FamilyId[] = ['series', 'grid2x2', 'grid3x3', 'analogy', 'setgrid', 'countgrid'];
 
   for (const family of families) {
     for (const d of [2, 4, 6, 8, 10]) {

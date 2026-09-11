@@ -221,11 +221,41 @@ Dos deudas que la auditoría nombró y dejó abiertas, cerradas ahora:
   exclusión —que CONSTRUYE la consulta SQL— tiene un máximo, porque sin él era el
   navegador quien decidía el tamaño de la consulta que ejecuta el servidor.
 
-### Fase 9+ · Evolución
+### Fase 9 · Operadores aritméticos · **hecha**
+
+`COMBINE_ADD` y `COMBINE_SUB` sobre el número de elementos, y la familia `countgrid`: una matriz
+3×3 donde cada fila es `(A, B, A ⊕ B)` y la relación cuenta en vez de mirar posiciones.
+
+La pregunta de diseño que este documento dejó abierta era «qué significa sumar tamaños sin
+desbordar el retículo». La respuesta fue no sumar tamaños: **el canal natural es el conteo**, donde
+el índice del retículo ES el valor y no hay que traducir nada. Sumar índices de `sides` habría dado
+que un triángulo más un cuadrado son un cuadrado, que es falso y además absurdo.
+
+Lo que costó de verdad no fue el operador sino tres consecuencias que sólo aparecen al usarlo:
+
+- **La interfaz ternaria estaba tipada por su primer caso de uso.** `combine(Set, Set): Set` era
+  natural cuando los únicos ternarios eran conjuntistas, y ese tipo se había filtrado a seis sitios
+  del motor. Ahora es a nivel de escena, con `derive` como única primitiva.
+- **El solape propio era la consecuencia, no el principio.** La condición que hace válido un ítem
+  conjuntista se generaliza a «ninguna relación rival produce la misma tercera casilla», que vale
+  para cualquier repertorio y se comprueba sola.
+- **Un distractor tiene que ser falso por la lógica ENUNCIADA** (doc 07.7). Las perturbaciones que
+  conservan el cardinal son imprescindibles en una lógica de posiciones e inadmisibles en una de
+  conteo: producen opciones que el enunciado no descarta.
+
+Y una cuarta, conceptual, en el anti-pistas: **un rasgo que la propia lógica gobierna no es una
+pista superficial**. Si la regla es «tantos elementos como las dos primeras juntas», contar no es
+un atajo, es resolver el ejercicio. Sin esa distinción una familia aritmética era imposible de
+generar —sus cinco opciones difieren precisamente en el número de elementos— y `SINGLETON_KEY` se
+llevaba el 18 % de los intentos acusando a la lógica de ser una pista.
+
+`countgrid` es la familia de banda más estrecha del catálogo (6-8, dos niveles). Se reporta como
+es: su valor está en la variedad de tipo de ejercicio, no en la de dificultad.
+
+### Fase 10+ · Evolución
 
 | Fase | Contenido |
 |---|---|
-| 9 | Operador `COMBINE` sobre canales numéricos |
 | 10 | MAP-Elites sustituyendo al muestreo con rechazo; archivo de ítems por descriptores |
 | 11 | IRT 2PL en lote (Python); selección adaptativa por información de Fisher |
 | 12 | GBM de arranque en frío; logit de elección de distractor; diagnóstico por tipo de error |
@@ -237,7 +267,7 @@ Dos deudas que la auditoría nombró y dejó abiertas, cerradas ahora:
 |---|---|
 | Representación de figuras | Completa, con retículos y layouts |
 | ≥ 10 reglas | 7 operadores seriales × 8 canales × 2 semánticas de borde, más 4 conjuntistas: **más de 30** instanciaciones muestreables |
-| ≥ 3 familias | `series`, `grid 2×2`, `grid 3×3`, `analogy`, `setgrid` → **5** |
+| ≥ 3 familias | `series`, `grid 2×2`, `grid 3×3`, `analogy`, `setgrid`, `countgrid` → **6** |
 | Generación procedural | Sí, reproducible por seed |
 | Solucionador | Sí, con las cinco puertas |
 | Distractores | Sí, 11 tipos de mutación etiquetados |
