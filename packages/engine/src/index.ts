@@ -1,0 +1,21 @@
+/** Punto de entrada público del motor. */
+export * from './core/rng.js';
+export * from './core/lattices.js';
+export * from './core/scene.js';
+export * from './core/canonical.js';
+export * from './core/channels.js';
+export * from './core/matching.js';
+export * from './core/result.js';
+export * from './rules/types.js';
+export * from './rules/registry.js';
+export * from './rules/apply.js';
+export * from './solve/tracks.js';
+export * from './solve/solver.js';
+export * from './distract/distractors.js';
+export * from './distract/select.js';
+export { visualComplexity, totalInk, occupiedSlotsCount } from './quality/metrics.js';
+export * from './quality/anticue.js';
+export * from './quality/elimination.js';
+export * from './quality/score.js';
+export * from './generate/sampler.js';
+export * from './generate/generator.js';

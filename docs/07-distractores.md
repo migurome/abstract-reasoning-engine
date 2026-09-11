@@ -1,0 +1,146 @@
+# 07 · Sistema formal de distractores
+
+## 7.1 Principio: un distractor es una hipótesis errónea, no una figura distinta
+
+La formulación correcta no es "genera 4 figuras que no sean la solución", sino:
+
+> Un distractor es el resultado de **ejecutar correctamente un programa equivocado**.
+
+De ahí se derivan todas las propiedades deseables de golpe:
+
+- es **plausible**, porque corresponde a un razonamiento que un humano haría de verdad;
+- es **etiquetable**, porque conocemos exactamente qué mutación lo produjo;
+- es **diagnóstico**, porque elegirlo revela un error concreto del candidato;
+- es **verificablemente incorrecto**, porque su programa difiere del verdadero en al menos un
+  binding que podemos señalar.
+
+```
+distractor = aplicar( mutar(programa_verdadero), última_celda )
+```
+
+## 7.2 Taxonomía de mutaciones
+
+Once familias de mutación, cada una con su etiqueta de error. Las cinco primeras son las que
+producen los distractores buenos; las últimas son relleno de seguridad.
+
+| # | Mutación | Etiqueta | Descripción | Plausibilidad |
+|---|---|---|---|---|
+| M1 | **Omisión** | `RULE_OMITTED` | Aplicar sólo `P ∖ {r_i}`: se detectó una lógica pero no la otra | ★★★★★ |
+| M2 | **Inversión** | `RULE_INVERTED` | Invertir el signo/sentido: `delta → −delta`, horario → antihorario | ★★★★★ |
+| M3 | **Magnitud** | `RULE_MAGNITUDE` | `delta ± 1`: girar 45° en vez de 90°, avanzar 2 sectores en vez de 1 | ★★★★☆ |
+| M4 | **Desfase** | `PHASE_OFF_BY_ONE` | Devolver el término `n−1` o `n+1` del ciclo: "un paso de menos" | ★★★★★ |
+| M5 | **Inercia** | `LAST_CELL_REPEATED` | Repetir la última celda visible tal cual | ★★★★☆ |
+| M6 | **Canal cruzado** | `CHANNEL_SWAPPED` | Aplicar al canal A la regla del canal B | ★★★☆☆ |
+| M7 | **Selector erróneo** | `WRONG_SELECTOR` | Regla correcta, elementos equivocados (los círculos en vez de los triángulos) | ★★★★☆ |
+| M8 | **Eje erróneo** | `WRONG_AXIS` | En matrices: aplicar la regla de fila por columna | ★★★★☆ |
+| M9 | **Aceleración ignorada** | `ACCEL_AS_LINEAR` | Tratar `+1,+2,+3` como `+1,+1,+1` | ★★★★★ |
+| M10 | **Repetición de celda** | `CELL_COPIED` | Copiar una celda que ya aparece en el tablero (no la última) | ★★★☆☆ |
+| M11 | **Sustitución local** | `LOCAL_PERTURBATION` | Alterar un atributo de la clave al azar dentro del retículo | ★☆☆☆☆ |
+
+M11 es el último recurso cuando las demás no producen suficientes candidatos válidos. **Un ítem
+con dos o más distractores de tipo M11 se penaliza en calidad**: indica que el programa es
+demasiado pobre para generar errores interesantes.
+
+M9 merece mención aparte: es la mutación con mayor poder discriminativo observada en tests de
+este tipo. Un candidato con prisa aplica la progresión lineal. Por eso `ACCEL_PROG` es un
+operador valioso pese a su coste MDL alto.
+
+## 7.3 Algoritmo de selección
+
+Generar mutaciones es fácil; **elegir el conjunto de 4** es el problema real, y es un problema de
+optimización con restricciones.
+
+```
+seleccionarDistractores(programa, tablero, clave, k=4):
+
+  1. CANDIDATOS
+     C ← ⋃ sobre bindings, ⋃ sobre mutaciones aplicables  →  típicamente 15–40 candidatos
+     cada candidato: { escena, etiqueta, binding_afectado, programa_mutado }
+
+  2. FILTRO DE VALIDEZ  (elimina lo corrupto)
+     descartar c si canonicalKey(c) == canonicalKey(clave)      → sería doble-correcto
+     descartar c si c satisface el programa verdadero           → doble-correcto encubierto
+     descartar c si canonicalKey(c) ya está en el conjunto      → duplicado
+     descartar c si dist_perceptual(c, clave) < τ_min           → indistinguible visualmente
+     descartar c si dist_estructural(c, clave) > τ_max          → obviamente absurdo, descartable
+                                                                  sin razonar
+
+  3. SELECCIÓN CON RESTRICCIONES  (el núcleo)
+     elegir S ⊂ C, |S| = 4, maximizando:
+
+       score(S) = Σ plausibilidad(c)                          [distractores creíbles]
+                + λ₁ · cobertura_de_bindings(S)               [cada lógica elimina ≥1 opción]
+                + λ₂ · diversidad_de_etiquetas(S)             [no 4 veces el mismo error]
+                + λ₃ · uniformidad_de_distancias(S)           [ver 7.4]
+                − λ₄ · nº de etiquetas M11
+
+     sujeto a:
+       · COBERTURA: ∀ binding j, ∃ c ∈ S que lo viola          [restricción DURA]
+       · NO SINGLETON: la clave no es única en ningún canal    [ver 7.5, restricción DURA]
+       · etiquetas distintas dos a dos
+
+     Con |C| ≈ 30 y k = 4 hay ~27 000 combinaciones: fuerza bruta con poda es instantánea.
+     No hace falta nada más sofisticado.
+```
+
+La restricción de **cobertura** es la que implementa literalmente la mecánica descrita en el
+manual EPSO: con 3 lógicas y 4 distractores, cada lógica elimina al menos una opción, de modo que
+descubrir lógicas reduce progresivamente el espacio de respuesta. Es lo que convierte el ítem en
+un problema *resoluble por razonamiento parcial* en lugar de un todo-o-nada.
+
+## 7.4 La distribución de distancias importa
+
+Un error frecuente es generar 4 distractores igual de "lejanos" a la clave. El perfil correcto es
+**escalonado**:
+
+| Distractor | Distancia a la clave | Función |
+|---|---|---|
+| D1 | Muy cercana (1 canal, 1 paso) | Distingue al que domina de verdad |
+| D2 | Cercana | El error plausible principal (M1/M2/M4) |
+| D3 | Media | Error de lectura parcial |
+| D4 | Lejana pero coherente | Ancla; evita que el ítem se resuelva por eliminación |
+
+`λ₃ · uniformidad_de_distancias` premia que las distancias de los 4 distractores cubran ese rango
+en lugar de agolparse. Un ítem cuyos 4 distractores están todos a distancia 1 es agotador y
+depende de la agudeza visual, no del razonamiento; uno cuyos 4 distractores están lejos se
+resuelve por descarte sin entender la regla.
+
+## 7.5 Anti-pista: el test de singleton
+
+**El fallo más común y menos vigilado en generación automática de ítems.** Si la clave es la única
+opción con, digamos, 3 elementos, un candidato entrenado la marca sin razonar.
+
+```
+para cada canal superficial c ∈ {nº elementos, glifo dominante, tono dominante,
+                                 tamaño máximo, simetría, nº de slots ocupados,
+                                 tinta total}:
+    v ← valor de c en la clave
+    si  |{ opciones con c = v }| == 1  →  VIOLACIÓN: la clave es singleton en c
+```
+
+Si hay violación, se sustituye un distractor por otro que comparta ese valor con la clave. Si no
+existe ninguno, **se rechaza el ejercicio**.
+
+Simétricamente se comprueba lo contrario: que ningún **distractor** sea singleton de forma
+llamativa (sería descartable de un vistazo, reduciendo el ítem a 4 opciones efectivas y subiendo
+la probabilidad de acierto por azar del 20 % al 25 %).
+
+Esta comprobación es barata, puramente estadística y determinista, y es la que más eleva la
+calidad percibida por unidad de esfuerzo de implementación.
+
+## 7.6 Valor de los datos que genera
+
+Cada distractor se persiste con su etiqueta y su programa mutado. Cuando haya intentos de
+usuarios, esta estructura permite, sin trabajo adicional:
+
+- **Diagnóstico individual**: "tiendes a ignorar la segunda lógica cuando hay tres" sale de contar
+  etiquetas `RULE_OMITTED` en los fallos del usuario.
+- **Validación empírica de la plausibilidad**: si una etiqueta nunca se elige, esa mutación no
+  engaña a nadie y debe bajarse su prioridad; si una se elige el 60 % de las veces, el ítem está
+  mal equilibrado.
+- **Modelo de elección de distractor** (doc 08): un logit multinomial sobre
+  `(etiqueta, distancia, habilidad del usuario)` que predice la respuesta equivocada más probable,
+  útil tanto para calibrar como para generar feedback personalizado.
+- **Detección de ítems rotos en producción**: un distractor elegido por usuarios de alta habilidad
+  con más frecuencia que la clave es la firma inequívoca de un ítem con doble solución que se
+  escapó de la validación. Se monitoriza con la correlación biserial puntual (doc 08).

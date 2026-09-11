@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "baseUrl": ".",
+    "paths": { "@are/engine": ["../engine/src/index.ts"] }
+  },
+  "include": ["src/**/*.ts"]
+}

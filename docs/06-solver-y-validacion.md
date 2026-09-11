@@ -1,0 +1,178 @@
+# 06 · Solucionador y validación — el componente crítico
+
+Si algo de este proyecto merece rigor obsesivo, es este módulo. Un fallo aquí no produce un bug
+visible: produce un ejercicio que *parece* correcto y no lo es. Es el único componente cuyo error
+el usuario final no puede detectar pero sí sufre.
+
+## 6.1 Dos preguntas distintas que suelen confundirse
+
+| Pregunta | Nombre | Dificultad | Decidible |
+|---|---|---|---|
+| ¿Satisface la clave el programa del generador? | **Corrección** | Trivial | Sí |
+| ¿Existe otra lectura razonable que dé otra respuesta? | **Unicidad** | Difícil | Sí, dentro de `H` acotado |
+
+Casi todos los generadores existentes sólo responden a la primera. La segunda es la que hace que
+el ejercicio sea justo.
+
+## 6.2 Las cinco puertas de validación
+
+```ts
+interface ValidationReport {
+  ok: boolean;
+  gates: {
+    G1_explainsAll:      GateResult;  // el programa explica TODAS las transiciones
+    G2_keySatisfies:     GateResult;  // la clave satisface el programa
+    G3_noDistractorOk:   GateResult;  // ningún distractor satisface el programa
+    G4_allDistinct:      GateResult;  // todas las opciones son distintas (canónico + raster)
+    G5_uniqueHypothesis: GateResult;  // ninguna hipótesis alternativa predice otra opción
+  };
+  alternatives: Hypothesis[];         // hipótesis consistentes halladas (para auditoría)
+  mdl: { intended: number; minimal: number };
+}
+```
+
+### G1 · El programa explica todas las transiciones
+
+Para cada `t ∈ family.transitions(axis)` y cada `binding`, se exige `binding.holds(t)`.
+
+Formaliza la regla del manual EPSO: *"si la lógica no explica los 5 dibujos + la solución, no
+vale"*. Un fallo en G1 significa que el generador produjo un tablero incoherente con su propio
+ADN: es un **bug del motor**, no un ítem malo. Se registra con severidad alta.
+
+### G2 · La clave satisface el programa
+
+`canonicalKey(aplicar(program, últimaCelda)) === canonicalKey(key)`.
+
+Redundante con la construcción a propósito: detecta divergencias entre `apply` y `holds`.
+
+### G3 · Ningún distractor satisface el programa
+
+Para cada distractor `d`: debe existir **al menos un binding** que `d` viola.
+Además —y esto es lo que exige el manual— se calcula la **matriz de eliminación**:
+
+```
+E[i][j] = 1  si el binding j elimina la opción i
+```
+
+Requisitos sobre `E`:
+
+- toda fila de distractor tiene al menos un 1 (si no, G3 falla: doble solución);
+- **toda columna tiene al menos un 1** → *cada lógica elimina al menos una opción*. Una lógica que
+  no elimina ninguna opción es **decorativa**: el usuario puede resolver el ítem sin descubrirla,
+  luego infla la dificultad aparente del ADN sin aportar nada. Se rechaza o se reemplaza el
+  distractor. Ésta es la traducción directa de *"al identificar una lógica, al menos una de las
+  soluciones potenciales se va"*.
+
+### G4 · Todas las opciones son distintas
+
+Dos niveles:
+
+1. **Estructural**: `canonicalKey` distinta para las 5 opciones. Captura el caso letal del círculo
+   rotado 90°.
+2. **Perceptual**: rasterizar a 128×128 en escala de grises y exigir
+   `IoU(opt_i, opt_j) < 0.97` y `hamming ≥ τ` para todo par.
+
+El segundo nivel existe porque el primero no es suficiente: dos escenas canónicamente distintas
+pueden renderizar casi igual (un elemento minúsculo tapado por otro, un `stroke` de diferencia).
+Es caro, así que corre sólo al final, sobre los candidatos que ya pasaron todo lo demás.
+
+### G5 · Unicidad de hipótesis — el núcleo del asunto
+
+El algoritmo:
+
+```
+solve(board, options):
+
+  1. DESCOMPONER POR CANAL
+     Para cada canal c ∈ {glyph, count, size, rot, fill, tone, stroke, slot, hatch, flip}:
+        proyectar el tablero sobre c  →  serie de valores observados (o conjunto por celda)
+
+  2. INFERIR POR CANAL  (aquí está la eficiencia)
+     Para cada canal c y cada operador compatible op:
+        candidatos ← op.infer(serie_c)            // el operador mira los datos
+        conservar los que cumplen op.holds(...) sobre TODAS las transiciones
+        H_c ← { (op, params) consistentes }, ordenado por coste
+
+  3. PODAR POR MDL
+     L_min ← min sobre combinaciones consistentes
+     descartar hipótesis con L > L_min + ε        // ε = 3 por defecto
+
+  4. COMBINAR
+     H ← producto de H_c sólo sobre los canales que PRESENTAN VARIACIÓN
+        (un canal constante aporta CONST, coste 1, sin ramificación)
+     con corte duro de presupuesto: MAX_NODES = 20 000
+
+  5. PREDECIR
+     Para cada h ∈ H: pred(h) ← opción cuyo canonicalKey coincide con aplicar(h, última celda)
+        (si ninguna opción coincide, h es irrelevante: se descarta)
+
+  6. VEREDICTO
+     P ← { pred(h) : h ∈ H, pred(h) ≠ ⊥ }
+     · |P| = 1 y P = {clave}      → ÚNICO
+     · |P| = 1 y P ≠ {clave}      → BUG GRAVE: la lectura más simple no es la clave
+     · |P| > 1                    → AMBIGUO: rechazar; registrar las hipótesis rivales
+     · P = ∅                      → INSOLUBLE dentro de H: rechazar
+```
+
+Tres observaciones sobre por qué esto es tratable:
+
+- **El paso 1 es lo que salva el rendimiento.** Sin descomposición por canales, `H` sería el
+  producto cartesiano de todas las combinaciones de operadores. Con la invariante de independencia
+  de canales (doc 03), cada canal se resuelve por separado: coste **suma**, no producto.
+- **`infer` dirigido por datos** reduce cada `H_c` a típicamente 1–3 candidatos. Un canal con la
+  serie `2,3,4,5,6` produce `PROGRESSION(+1)` y poco más; no se prueban 200 parámetros.
+- **Sólo ramifican los canales con variación.** En un ítem típico varían 2–3 canales de 10.
+
+### El caso `|P| = 1 pero P ≠ {clave}`
+
+Merece detenerse. Significa que existe una lectura **más simple** que la del generador y que
+predice otra opción. Es decir: el ejercicio tiene una respuesta "correcta" distinta de la que
+habíamos marcado, y un candidato inteligente la elegiría. Detectar esto es precisamente para lo
+que existe G5. Se registra como incidente y se estudia el patrón: suele revelar un operador cuyo
+coste MDL está mal calibrado.
+
+## 6.3 Presupuesto de búsqueda por familia
+
+A menor evidencia, más estricta la puerta (doc 04):
+
+| Familia | Transiciones | ε (margen MDL) | `MAX_NODES` | Regla extra |
+|---|---|---|---|---|
+| `series` (5+1) | 5 | 3 | 20 000 | — |
+| `grid 3×3` | 6 por eje | 3 | 40 000 | comprobar ejes `row`, `col` y `diag` |
+| `grid 2×2` | 2 por eje | **5** | 40 000 | rechazo si ≥2 hipótesis de coste ≤ L_min+2 |
+| `analogy` | 1 | **6** | 60 000 | `A` y `C` deben diferir en ≥2 canales |
+| `odd_one_out` | n/a | — | — | enumerar `H_pred` completo |
+
+## 6.4 Explicación estructurada
+
+Todo ejercicio validado lleva una `Derivation` construida durante la validación, no redactada
+a posteriori:
+
+```jsonc
+{
+  "correct": "C",
+  "reasons": [
+    { "binding": 0, "op": "SLOT_SHIFT", "selector": "los puntos",
+      "text": "Los dos puntos avanzan un sector en sentido horario en cada paso.",
+      "evidence": [{ "from": 0, "to": 1, "observed": "slot 0 → 1" }, ...],
+      "eliminates": ["A", "D"] },
+    { "binding": 2, "op": "CYCLE", "selector": "todos",
+      "text": "El tono sigue el ciclo negro → gris → blanco.",
+      "evidence": [...], "eliminates": ["B", "E"] }
+  ],
+  "whyNot": {
+    "A": { "errorLabel": "ORBIT_WRONG_DIRECTION",
+           "text": "Gira en sentido antihorario en lugar de horario." },
+    "B": { "errorLabel": "CYCLE_PHASE_OFF_BY_ONE",
+           "text": "Aplica el tono del paso anterior." }
+  }
+}
+```
+
+`text` se genera con **plantillas deterministas** a partir de `(op, params, selector)`. Un LLM
+puede reescribirlo después para que suene mejor, pero **nunca** decide el contenido: la
+explicación es una lectura de la prueba, no una generación.
+
+Obsérvese que `eliminates` y `whyNot` salen directamente de la matriz de eliminación `E` de G3 y
+de las etiquetas de error de los distractores (doc 07). No hay trabajo adicional: la explicación
+es un subproducto de la validación bien hecha.

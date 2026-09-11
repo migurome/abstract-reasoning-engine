@@ -1,0 +1,137 @@
+/**
+ * Evaluador de calidad y dificultad a priori (doc 08).
+ *
+ * Tres puntuaciones con naturalezas distintas, que conviene no mezclar:
+ *   quality    0-100  determinista, estructural
+ *   ambiguity  0-100  determinista, salida del solver
+ *   difficulty 0-10   híbrida: aquí sólo la parte a priori; la calibrada llega
+ *                     después con datos de usuarios (Elo -> IRT).
+ *
+ * Un ítem puede ser excelente y muy difícil. La dificultad NO es un defecto;
+ * la ambigüedad sí.
+ */
+
+import type { Scene } from '../core/scene.js';
+import { sceneDistance } from '../core/matching.js';
+import { getOperator } from '../rules/registry.js';
+import type { RuleProgram } from '../rules/types.js';
+import type { SolveReport } from '../solve/solver.js';
+import type { EliminationMatrix } from './elimination.js';
+import type { AnticueReport } from './anticue.js';
+import type { Candidate } from '../distract/distractors.js';
+import { visualComplexity } from './metrics.js';
+import { channelVaries } from '../core/channels.js';
+import { ITEM_CHANNELS } from '../core/channels.js';
+
+export interface QualityReport {
+  readonly quality: number;      // 0-100
+  readonly ambiguity: number;    // 0-100
+  readonly difficulty: number;   // 0-10
+  readonly penalties: readonly { reason: string; amount: number }[];
+  readonly effectiveRules: number;
+  readonly varyingChannels: number;
+  readonly visualComplexity: number;
+  readonly meanDistractorDistance: number;
+}
+
+export function evaluate(args: {
+  cells: readonly Scene[];
+  options: readonly Scene[];
+  keyIndex: number;
+  program: RuleProgram;
+  solve: SolveReport;
+  elimination: EliminationMatrix;
+  anticue: AnticueReport;
+  distractors: readonly Candidate[];
+}): QualityReport {
+  const { cells, options, keyIndex, program, solve, elimination, anticue, distractors } = args;
+  const penalties: { reason: string; amount: number }[] = [];
+  const pen = (reason: string, amount: number): void => {
+    if (amount > 0) penalties.push({ reason, amount });
+  };
+
+  // ── Ambigüedad ────────────────────────────────────────────────────────────
+  const rivals = Math.max(0, solve.defensible.length - 1);
+  let ambiguity = rivals === 0 ? 0 : Math.min(100, 50 + 25 * rivals);
+  if (solve.perceptuallyAmbiguous) ambiguity += 25;
+  if (solve.verdict === 'KEY_NOT_SIMPLEST') ambiguity += 15;
+  ambiguity = Math.min(100, ambiguity);
+
+  pen('ambigüedad', rivals === 0 ? 0 : Math.min(40, 20 * rivals));
+  pen('correspondencia entre celdas ambigua', solve.perceptuallyAmbiguous ? 12 : 0);
+
+  // ── Distractores ──────────────────────────────────────────────────────────
+  const labels = new Set(distractors.map((d) => d.label)).size;
+  pen('poca variedad de errores', 3 * Math.max(0, distractors.length - labels));
+
+  const foils = distractors.filter((d) => d.label === 'LOCAL_PERTURBATION').length;
+  pen('distractores arbitrarios', 5 * foils);
+
+  const dists = distractors.map((d) => d.distance);
+  const meanDist = dists.length === 0 ? 0 : dists.reduce((a, b) => a + b, 0) / dists.length;
+  const spread = dists.length === 0 ? 0 : Math.max(...dists) - Math.min(...dists);
+  // Distancias agolpadas: o todas cerca (ejercicio de agudeza visual, no de
+  // razonamiento) o todas lejos (se resuelve por descarte sin entender la regla).
+  pen('perfil de distancias plano', spread < 3 ? 8 : spread < 5 ? 4 : 0);
+
+  const minPairwise = minPairDistance(options);
+  pen('opciones demasiado parecidas', minPairwise <= 1 ? 20 : minPairwise <= 2 ? 8 : 0);
+
+  // ── Anti-pistas ───────────────────────────────────────────────────────────
+  pen('la clave destaca por un rasgo superficial', anticue.keySingletons.length * 20);
+  pen('distractores descartables de un vistazo', Math.max(0, anticue.distractorSingletons.length - 2) * 5);
+
+  // ── Lógicas decorativas ───────────────────────────────────────────────────
+  pen('lógicas que no descartan ninguna opción', elimination.decorativeBindings.length * 10);
+
+  // ── Complejidad visual ────────────────────────────────────────────────────
+  const vc = Math.max(...cells.map(visualComplexity));
+  pen('complejidad visual excesiva', vc > 10 ? Math.min(10, (vc - 10) * 2) : 0);
+
+  // ── Degeneración ──────────────────────────────────────────────────────────
+  const uniqueCells = new Set(cells.map((c) => JSON.stringify(c.items.map((i) => i.slot).sort()))).size;
+  pen('tablero poco evolutivo', uniqueCells <= 1 ? 10 : 0);
+
+  const quality = Math.max(0, Math.min(100, 100 - penalties.reduce((a, p) => a + p.amount, 0)));
+
+  // ── Dificultad a priori (doc 08.4, fase A) ────────────────────────────────
+  const effectiveRules = program.bindings.length - elimination.decorativeBindings.length;
+  const varying = ITEM_CHANNELS.filter((ch) => channelVaries(cells, ch)).length;
+  const hasExpensiveRule = program.bindings.some((b) => getOperator(b.op).cost(b.params) >= 5);
+  const hasConst = program.bindings.some((b) => b.op === 'CONST');
+
+  // El término MDL usa L_min (la lectura MÁS SIMPLE hallada por el solver), NO el
+  // coste del programa del generador. Un ítem construido con tres reglas que admite
+  // una lectura equivalente de una sola regla ES FÁCIL, y sólo L_min lo refleja.
+  // Usar el ADN del generador sobreestimaría la dificultad de forma sistemática:
+  // es el error de calibración más probable en un sistema de este tipo.
+  const mdlTerm = Number.isFinite(solve.mdlMin) ? Math.log2(Math.max(2, solve.mdlMin)) : 3;
+
+  const raw =
+    1.6 * effectiveRules +
+    0.9 * mdlTerm +
+    0.7 * varying +
+    (hasExpensiveRule ? 1.2 : 0) +
+    0.8 * Math.min(2, vc / 6) +
+    1.1 * (1 - Math.min(1, meanDist / 14)) -
+    (hasConst ? 1.0 : 0);
+
+  const difficulty = Math.max(1, Math.min(10, Math.round(((raw - 2.5) / 8) * 9 + 1)));
+
+  void keyIndex;
+  return {
+    quality, ambiguity, difficulty, penalties,
+    effectiveRules, varyingChannels: varying,
+    visualComplexity: vc, meanDistractorDistance: meanDist,
+  };
+}
+
+function minPairDistance(options: readonly Scene[]): number {
+  let min = Infinity;
+  for (let i = 0; i < options.length; i++) {
+    for (let j = i + 1; j < options.length; j++) {
+      min = Math.min(min, sceneDistance(options[i] as Scene, options[j] as Scene));
+    }
+  }
+  return Number.isFinite(min) ? min : 0;
+}

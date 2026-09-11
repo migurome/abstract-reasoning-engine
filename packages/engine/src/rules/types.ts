@@ -1,0 +1,179 @@
+/**
+ * Interfaz de los operadores de regla (doc 03.2).
+ *
+ * REGLA CONCRETA = OPERADOR x CANAL x SELECTOR x EJE x PARÁMETROS
+ *
+ * El operador es lo único que se implementa en código. 8 operadores x ~10 canales
+ * x ~4 selectores generan cientos de reglas concretas, y el solver sólo necesita
+ * entender 8 formas.
+ */
+
+import type { Channel, ItemChannel } from '../core/channels.js';
+import type { Layout, Scene } from '../core/scene.js';
+import type { Result } from '../core/result.js';
+import type { Rng } from '../core/rng.js';
+
+export type Axis = 'seq' | 'row' | 'col' | 'diag';
+
+export type Selector =
+  | { readonly kind: 'all' }
+  | { readonly kind: 'glyph'; readonly glyph: string }
+  | { readonly kind: 'slot'; readonly slot: number }
+  | { readonly kind: 'index'; readonly i: number };
+
+export const SELECTOR_COST: Record<Selector['kind'], number> = {
+  all: 0, glyph: 1, slot: 2, index: 2,
+};
+
+export const AXIS_COST: Record<Axis, number> = { seq: 0, row: 0, col: 1, diag: 2 };
+
+/**
+ * Parámetros de una regla. Se admite `undefined` como valor porque TypeScript
+ * infiere propiedades opcionales al unir literales de objeto con formas distintas
+ * ({delta} y {values}); prohibirlo obligaría a anotar cada literal de parámetros
+ * en todo el código, sin ganar ninguna garantía real: los accesores (`num`, `list`)
+ * ya validan el tipo en tiempo de ejecución.
+ */
+export type Params = Readonly<Record<string, number | readonly number[] | string | undefined>>;
+
+/**
+ * Operadores del MVP. REFLECT (O11) y GRID_SHIFT 2D quedan para la fase 2:
+ * en una serie, una simetría se manifiesta como ALTERNATE sobre `slot` o sobre
+ * `flip`, que ya está cubierto, de modo que el MVP no pierde expresividad real.
+ */
+export type OperatorId =
+  | 'CONST' | 'PROGRESSION' | 'ACCEL_PROG' | 'ALTERNATE' | 'CYCLE' | 'COUNT_DELTA';
+
+/** Una regla instanciada dentro de un programa. */
+export interface Binding {
+  readonly op: OperatorId;
+  readonly channel: Channel;
+  readonly selector: Selector;
+  readonly axis: Axis;
+  readonly params: Params;
+}
+
+/** El ADN de un ejercicio. */
+export interface RuleProgram {
+  readonly seedScene: Scene;
+  readonly bindings: readonly Binding[];
+}
+
+export interface Ctx {
+  readonly layout: Layout;
+  /** Celdas ya construidas del eje actual. La nueva celda será la `history.length`. */
+  readonly history: readonly Scene[];
+}
+
+/** Mutación de parámetros para generar un distractor (doc 07.2). */
+export interface Perturbation {
+  readonly params: Params;
+  readonly label: ErrorLabel;
+}
+
+export type ErrorLabel =
+  | 'RULE_OMITTED' | 'RULE_INVERTED' | 'RULE_MAGNITUDE' | 'PHASE_OFF_BY_ONE'
+  | 'LAST_CELL_REPEATED' | 'CHANNEL_SWAPPED' | 'WRONG_SELECTOR' | 'WRONG_AXIS'
+  | 'ACCEL_AS_LINEAR' | 'CELL_COPIED' | 'LOCAL_PERTURBATION';
+
+/** Explicación estructurada de una regla, para la derivación (doc 06.4). */
+export interface Derivation {
+  readonly op: OperatorId;
+  readonly channel: Channel;
+  readonly text: string;
+}
+
+export interface RuleOperator {
+  readonly id: OperatorId;
+  readonly category: 'const' | 'arith' | 'geom' | 'attr' | 'struct';
+  readonly baseCost: number;
+  /** `struct` altera el conjunto de elementos; `attr` sólo sus atributos. */
+  readonly kind: 'attr' | 'struct';
+  /** Canales admitidos. `'*'` = cualquier canal de ítem. */
+  readonly channels: readonly Channel[] | '*';
+
+  /**
+   * ADELANTE, sólo para operadores estructurales (los que cambian el CONJUNTO de
+   * elementos). Los operadores de atributo no lo implementan: su aplicación es
+   * genérica y vive en `rules/apply.ts`, derivada de `predict`. Así la aritmética
+   * de cada operador se escribe UNA vez y se reutiliza para generar, para validar
+   * y para inferir, lo que hace imposible que esas tres vías diverjan.
+   */
+  applyStruct?(ctx: Ctx, binding: Binding): Result<Scene>;
+
+  /**
+   * ATRÁS. Dada una serie de valores observada para UN elemento seguido a lo largo
+   * del eje, propone los parámetros compatibles. Devolver [] significa
+   * "este operador no explica esta serie".
+   *
+   * Es lo que convierte la búsqueda de hipótesis en enumeración dirigida por los
+   * datos en vez de fuerza bruta (doc 03.2, mitigación del riesgo R2).
+   */
+  inferSeries(values: readonly (number | null)[], size: number): readonly Params[];
+
+  /** ¿Explican estos parámetros TODA la serie? Implementación independiente de `apply`. */
+  holdsSeries(values: readonly (number | null)[], params: Params, size: number): boolean;
+
+  /** Siguiente valor predicho de la serie, exigiendo que la serie sea coherente. */
+  predict(values: readonly (number | null)[], params: Params, size: number): number | null;
+
+  /**
+   * Aplicación CIEGA de la regla al último valor, sin exigir que el pasado la
+   * cumpla. Es lo que hace una persona que ha leído mal la lógica: coge la última
+   * casilla y le aplica la regla que cree haber visto.
+   *
+   * `predict` y `step` coinciden cuando la serie es coherente; se separan sólo
+   * cuando no lo es, que es exactamente el caso de un distractor. Sin esta
+   * distinción, generar un distractor por inversión de sentido sería imposible:
+   * la guarda de coherencia de `predict` lo rechazaría por no explicar el pasado.
+   */
+  step(lastValue: number, index: number, params: Params, size: number): number | null;
+
+  perturb(params: Params, rng: Rng, size: number): readonly Perturbation[];
+
+  cost(params: Params): number;
+
+  describe(params: Params, channel: Channel, selector: Selector): string;
+}
+
+// ─── Selectores ─────────────────────────────────────────────────────────────
+
+/** Índices de los ítems de `scene` que selecciona `sel`. */
+export function resolveSelector(scene: Scene, sel: Selector): readonly number[] {
+  switch (sel.kind) {
+    case 'all':
+      return scene.items.map((_, i) => i);
+    case 'glyph':
+      return scene.items.flatMap((it, i) => (it.glyph.kind === sel.glyph ? [i] : []));
+    case 'slot':
+      return scene.items.flatMap((it, i) => (it.slot === sel.slot ? [i] : []));
+    case 'index':
+      return sel.i < scene.items.length ? [sel.i] : [];
+  }
+}
+
+export function selectorText(sel: Selector): string {
+  switch (sel.kind) {
+    case 'all': return 'todos los elementos';
+    case 'glyph': return `los elementos de tipo «${sel.glyph}»`;
+    case 'slot': return `el elemento de la posición ${sel.slot}`;
+    case 'index': return `el elemento ${sel.i + 1}`;
+  }
+}
+
+/** Coste MDL de un binding completo (doc 03.3). */
+export function bindingCost(op: RuleOperator, b: Binding): number {
+  return op.cost(b.params) + SELECTOR_COST[b.selector.kind] + AXIS_COST[b.axis];
+}
+
+export const CHANNEL_NAME: Record<string, string> = {
+  size: 'el tamaño', rot: 'la orientación', fill: 'el relleno', tone: 'el tono',
+  stroke: 'el grosor', hatch: 'la trama', flip: 'la reflexión', slot: 'la posición',
+  glyph: 'la forma', sides: 'el número de lados', count: 'el número de elementos',
+};
+
+export function channelText(ch: Channel): string {
+  return CHANNEL_NAME[ch] ?? ch;
+}
+
+export type { ItemChannel };

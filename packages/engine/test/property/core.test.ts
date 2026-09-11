@@ -1,0 +1,309 @@
+/**
+ * Invariantes del núcleo (doc 11.2, I1-I10 e I19-I21).
+ * Tests de propiedades: las afirmaciones del motor son universalmente cuantificadas,
+ * así que se verifican sobre entradas generadas, no sobre ejemplos escogidos.
+ */
+
+import { describe, expect, it } from 'vitest';
+import fc from 'fast-check';
+
+import { makeRng } from '../../src/core/rng.js';
+import { applyBoundary, cyclicDistance, GLYPH_ALPHABET, ROT_STEPS } from '../../src/core/lattices.js';
+import { canonicalKey, canonicalRotation, rotationOrder, canonicalJson } from '../../src/core/canonical.js';
+import { makeItem, type Glyph, type Item, type Scene } from '../../src/core/scene.js';
+import { matchScenes, sceneDistance } from '../../src/core/matching.js';
+
+// ─── Generadores arbitrarios ────────────────────────────────────────────────
+
+const arbGlyph: fc.Arbitrary<Glyph> = fc.oneof(
+  fc.record({ kind: fc.constantFrom(...GLYPH_ALPHABET.filter((g) => g !== 'polygon' && g !== 'star')) }),
+  fc.record({ kind: fc.constantFrom('polygon' as const), n: fc.integer({ min: 3, max: 8 }) }),
+  fc.record({ kind: fc.constantFrom('star' as const), n: fc.integer({ min: 5, max: 8 }) }),
+);
+
+const arbAttrs = fc.record({
+  size: fc.integer({ min: 0, max: 5 }),
+  rot: fc.integer({ min: 0, max: 23 }),
+  fill: fc.integer({ min: 0, max: 4 }),
+  tone: fc.integer({ min: 0, max: 2 }),
+  stroke: fc.integer({ min: 1, max: 3 }),
+  hatch: fc.integer({ min: 0, max: 5 }),
+  flip: fc.constantFrom(0 as const, 1 as const),
+});
+
+const arbItem = (idx: number): fc.Arbitrary<Item> =>
+  fc.record({ glyph: arbGlyph, slot: fc.integer({ min: 0, max: 7 }), attrs: arbAttrs })
+    .map(({ glyph, slot, attrs }) => makeItem(`i${idx}`, glyph, slot, attrs));
+
+const arbScene: fc.Arbitrary<Scene> = fc
+  .array(fc.integer({ min: 0, max: 20 }), { minLength: 1, maxLength: 5 })
+  .chain((ids) =>
+    fc.tuple(...ids.map((_, k) => arbItem(k))).map((items) => ({
+      layout: { kind: 'ring' as const, n: 8 },
+      items,
+    })),
+  );
+
+// ─── I1-I2 · Retículos ──────────────────────────────────────────────────────
+
+describe('retículos', () => {
+  it('I1 · clamp y wrap nunca salen del retículo', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: -100, max: 100 }),
+        fc.integer({ min: 1, max: 24 }),
+        fc.constantFrom('clamp' as const, 'wrap' as const),
+        (v, size, b) => {
+          const r = applyBoundary(v, size, b);
+          expect(r).not.toBeNull();
+          expect(r as number).toBeGreaterThanOrEqual(0);
+          expect(r as number).toBeLessThan(size);
+        },
+      ),
+    );
+  });
+
+  it('I1b · fail devuelve null exactamente cuando se sale del rango', () => {
+    fc.assert(
+      fc.property(fc.integer({ min: -20, max: 40 }), fc.integer({ min: 1, max: 12 }), (v, size) => {
+        const inRange = v >= 0 && v < size;
+        expect(applyBoundary(v, size, 'fail') === null).toBe(!inRange);
+      }),
+    );
+  });
+
+  it('I2 · wrap es cíclico: wrap(v + n*k) == wrap(v)', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: -50, max: 50 }),
+        fc.integer({ min: 1, max: 24 }),
+        fc.integer({ min: -4, max: 4 }),
+        (v, size, k) => {
+          expect(applyBoundary(v + size * k, size, 'wrap')).toBe(applyBoundary(v, size, 'wrap'));
+        },
+      ),
+    );
+  });
+
+  it('la distancia cíclica es simétrica y acotada por size/2', () => {
+    fc.assert(
+      fc.property(fc.nat(23), fc.nat(23), (a, b) => {
+        expect(cyclicDistance(a, b, 24)).toBe(cyclicDistance(b, a, 24));
+        expect(cyclicDistance(a, b, 24)).toBeLessThanOrEqual(12);
+      }),
+    );
+  });
+});
+
+// ─── I3-I5 · PRNG ───────────────────────────────────────────────────────────
+
+describe('PRNG determinista', () => {
+  it('I3 · misma semilla, misma secuencia', () => {
+    fc.assert(
+      fc.property(fc.string(), (seed) => {
+        const a = makeRng(seed), b = makeRng(seed);
+        for (let i = 0; i < 50; i++) expect(a.nextU32()).toBe(b.nextU32());
+      }),
+    );
+  });
+
+  it('I3b · int() se mantiene siempre en rango', () => {
+    const rng = makeRng('rango');
+    for (let i = 0; i < 5000; i++) {
+      const n = 1 + (i % 37);
+      const v = rng.int(n);
+      expect(v).toBeGreaterThanOrEqual(0);
+      expect(v).toBeLessThan(n);
+    }
+  });
+
+  it('I4 · subflujos con etiquetas distintas son independientes', () => {
+    const root = makeRng('raiz');
+    const a = root.derive('alpha'), b = root.derive('beta');
+    const sa = Array.from({ length: 20 }, () => a.nextU32());
+    const sb = Array.from({ length: 20 }, () => b.nextU32());
+    expect(sa).not.toEqual(sb);
+  });
+
+  it('I5 · consumir del flujo padre NO altera los subflujos (clave para evolucionar el motor)', () => {
+    const r1 = makeRng('x');
+    const before = r1.derive('etapa').nextU32();
+
+    const r2 = makeRng('x');
+    for (let i = 0; i < 137; i++) r2.nextU32();      // etapa previa que consume más
+    const after = r2.derive('etapa').nextU32();
+
+    expect(after).toBe(before);
+  });
+
+  it('shuffle es una permutación y es reproducible', () => {
+    const xs = [1, 2, 3, 4, 5, 6, 7, 8];
+    const a = makeRng('s').shuffle(xs);
+    const b = makeRng('s').shuffle(xs);
+    expect(a).toEqual(b);
+    expect([...a].sort((x, y) => x - y)).toEqual(xs);
+  });
+});
+
+// ─── I6-I9 · Canonicalización ───────────────────────────────────────────────
+
+describe('canonicalización', () => {
+  it('I6 · la clave es estable bajo permutación de los ítems', () => {
+    fc.assert(
+      fc.property(arbScene, (scene) => {
+        const reversed: Scene = { ...scene, items: [...scene.items].reverse() };
+        expect(canonicalKey(reversed)).toBe(canonicalKey(scene));
+      }),
+    );
+  });
+
+  it('I7 · la clave es estable bajo renombrado de identificadores (principio P3)', () => {
+    fc.assert(
+      fc.property(arbScene, (scene) => {
+        const renamed: Scene = {
+          ...scene,
+          items: scene.items.map((it, k) => ({ ...it, id: `renombrado-${k}-xyz` })),
+        };
+        expect(canonicalKey(renamed)).toBe(canonicalKey(scene));
+      }),
+    );
+  });
+
+  it('I8 · rotar un glifo 360/orden grados NO cambia la clave (el bug del círculo)', () => {
+    fc.assert(
+      fc.property(arbGlyph, fc.nat(23), fc.integer({ min: 1, max: 3 }), (glyph, rot, k) => {
+        const order = rotationOrder(glyph);
+        const period = Number.isFinite(order) ? ROT_STEPS / order : ROT_STEPS;
+        fc.pre(Number.isInteger(period));
+
+        const base: Scene = { layout: { kind: 'ring', n: 8 }, items: [makeItem('a', glyph, 0, { rot })] };
+        const spun: Scene = {
+          layout: { kind: 'ring', n: 8 },
+          items: [makeItem('a', glyph, 0, { rot: (rot + period * k) % ROT_STEPS })],
+        };
+        expect(canonicalKey(spun)).toBe(canonicalKey(base));
+      }),
+    );
+  });
+
+  it('I8b · un círculo es invariante a CUALQUIER rotación', () => {
+    const key = (rot: number) =>
+      canonicalKey({ layout: { kind: 'ring', n: 8 }, items: [makeItem('a', { kind: 'circle' }, 0, { rot })] });
+    for (let r = 0; r < ROT_STEPS; r++) expect(key(r)).toBe(key(0));
+  });
+
+  it('I9 · rotar MENOS del periodo SÍ cambia la clave', () => {
+    // Flecha: orden 1, cualquier rotación es observable.
+    const key = (rot: number) =>
+      canonicalKey({ layout: { kind: 'ring', n: 8 }, items: [makeItem('a', { kind: 'arrow' }, 0, { rot })] });
+    for (let r = 1; r < ROT_STEPS; r++) expect(key(r)).not.toBe(key(0));
+  });
+
+  it('los atributos no observables no afectan a la clave', () => {
+    const withTone = (tone: number) =>
+      canonicalKey({
+        layout: { kind: 'ring', n: 8 },
+        items: [makeItem('a', { kind: 'square' }, 0, { fill: 0, tone, stroke: 2 })],
+      });
+    // fill = none -> el tono del relleno no se ve
+    expect(withTone(0)).toBe(withTone(2));
+  });
+
+  it('canonicalJson ordena las claves de forma estable', () => {
+    expect(canonicalJson({ b: 1, a: { d: 2, c: 3 } })).toBe('{"a":{"c":3,"d":2},"b":1}');
+    expect(canonicalJson({ a: 1, b: undefined })).toBe('{"a":1}');
+  });
+
+  it('canonicalRotation lleva a un representante único dentro del grupo', () => {
+    fc.assert(
+      fc.property(arbGlyph, fc.nat(23), fc.constantFrom(0 as const, 1 as const), (glyph, rot, flip) => {
+        const a = canonicalRotation(glyph, rot, flip);
+        const b = canonicalRotation(glyph, a.rot, a.flip);
+        expect(b).toEqual(a);          // idempotente
+      }),
+    );
+  });
+});
+
+// ─── I19-I21 · Correspondencia entre escenas ────────────────────────────────
+
+describe('correspondencia entre escenas', () => {
+  it('I19 · match(s, s) es la identidad con coste 0', () => {
+    fc.assert(
+      fc.property(arbScene, (scene) => {
+        const m = matchScenes(scene, scene);
+        expect(m.cost).toBe(0);
+        m.pairs.forEach((j, i) => {
+          // Puede emparejar con un gemelo idéntico; lo exigible es coste 0.
+          expect(j).toBeGreaterThanOrEqual(0);
+          expect(sceneDistance(scene, scene)).toBe(0);
+          void i;
+        });
+      }),
+      { numRuns: 60 },
+    );
+  });
+
+  it('I20 · el coste del emparejamiento es simétrico', () => {
+    fc.assert(
+      fc.property(arbScene, arbScene, (a, b) => {
+        expect(matchScenes(a, b).cost).toBe(matchScenes(b, a).cost);
+      }),
+      { numRuns: 60 },
+    );
+  });
+
+  it('I21 · dos elementos idénticos producen un emparejamiento ambiguo', () => {
+    const twin: Scene = {
+      layout: { kind: 'ring', n: 8 },
+      items: [makeItem('a', { kind: 'circle' }, 0), makeItem('b', { kind: 'circle' }, 4)],
+    };
+    const moved: Scene = {
+      layout: { kind: 'ring', n: 8 },
+      items: [makeItem('x', { kind: 'circle' }, 2), makeItem('y', { kind: 'circle' }, 6)],
+    };
+    // "cada uno avanzó 2" y "cada uno avanzó 6" cuestan lo mismo: lectura ambigua.
+    expect(matchScenes(twin, moved).ambiguous).toBe(true);
+  });
+
+  it('la distancia crece al alejarse los elementos', () => {
+    const at = (slot: number): Scene => ({
+      layout: { kind: 'ring', n: 8 },
+      items: [makeItem('a', { kind: 'triangle' }, slot)],
+    });
+    expect(sceneDistance(at(0), at(0))).toBe(0);
+    expect(sceneDistance(at(0), at(1))).toBeGreaterThan(0);
+    expect(sceneDistance(at(0), at(2))).toBeGreaterThan(sceneDistance(at(0), at(1)));
+  });
+});
+
+// ─── Regresión: espejo != identidad ─────────────────────────────────────────
+
+describe('canonicalización · regresión de simetría especular', () => {
+  const key = (glyph: Glyph, rot: number, flip: 0 | 1 = 0): string =>
+    canonicalKey({ layout: { kind: 'ring', n: 8 }, items: [makeItem('a', glyph, 0, { rot, flip })] });
+
+  it('una figura y su imagen especular NO son la misma figura', () => {
+    // Estrella de 3 puntas: orden 3, periodo 8 pasos (120°).
+    // rot=2 (30°) y rot=6 (90°) son reflejo una de otra, pero se ven distintas.
+    const star3: Glyph = { kind: 'star', n: 3 };
+    expect(key(star3, 2)).not.toBe(key(star3, 6));
+
+    // Un triángulo apuntando arriba y otro apuntando abajo tampoco.
+    const tri: Glyph = { kind: 'triangle' };
+    expect(key(tri, 0)).not.toBe(key(tri, 4));
+  });
+
+  it('flip SÍ es redundante en una figura con eje de simetría: equivale a rotar al revés', () => {
+    const tri: Glyph = { kind: 'triangle' };
+    // (rot=r, flip=1) debe ser la misma figura que (rot=-r, flip=0).
+    for (let r = 0; r < 8; r++) {
+      expect(key(tri, r, 1)).toBe(key(tri, (8 - (r % 8)) % 8, 0));
+    }
+  });
+
+  it('en una figura sin eje de simetría, flip se conserva', () => {
+    const arrow: Glyph = { kind: 'arrow' };
+    expect(key(arrow, 3, 0)).not.toBe(key(arrow, 3, 1));
+  });
+});
