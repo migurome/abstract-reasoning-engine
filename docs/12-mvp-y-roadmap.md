@@ -267,9 +267,13 @@ en dos para que el genoma pase a ser el `RuleProgram`, que sí la tiene.
 del muestreo con rechazo. La causa: las mutaciones inaplicables consumían presupuesto sin llegar al
 validador. Corregido, sale 70 frente a 61.
 
-**El archivo hay que saber vaciarlo.** Ordenarlo por calidad concentraba los primeros N en unas
-pocas celdas: `series` caía de 13 combinaciones distintas a 7 y su banda de dificultad de 1-10 a
-4-7. Se recorre en abanico, intercalando dificultades.
+**El archivo hay que saber vaciarlo, dos veces.** Ordenarlo por calidad concentraba los primeros N
+en unas pocas celdas: `series` caía de 13 combinaciones distintas a 7 y su banda de dificultad de
+1-10 a 4-7. Se recorre en abanico, intercalando dificultades. Pero el abanico intercalaba
+**ordenando** por lo extremo del nivel, que entrega bloques enteros: el banco sembrado guardaba en
+`grid3x3` un ejercicio de nivel 3, seis de 9 y ocho de 10, sin nada entre 4 y 8, teniendo el archivo
+veintitrés de nivel 5. Ahora se reparte de uno en uno y esa familia cubre de 3 a 10 con dos por
+nivel. La lección se repite: el archivo tenía la cobertura las dos veces, y la perdía al recortarlo.
 
 Resultado a igual presupuesto (600 evaluaciones por familia), contando tipos distintos de ejercicio:
 

@@ -137,7 +137,8 @@ hubiera bastado, la conclusión habría sido abandonar un algoritmo que funciona
 
 Y una advertencia práctica que este documento no anticipaba: **el archivo hay que saber vaciarlo**.
 Ordenarlo por calidad —lo obvio— concentraba los primeros N en unas pocas celdas y deshacía la
-cobertura recién ganada. Se recorre en abanico (doc 05.4).
+cobertura recién ganada. Se recorre en abanico, repartiendo las dificultades de una en una y no por
+bloques de nivel (doc 05.4).
 
 ## 10.4 Resumen ejecutivo
 

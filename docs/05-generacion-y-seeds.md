@@ -197,6 +197,20 @@ MEDICIÓN y no del algoritmo:
   a 7 y su banda de dificultad de 1-10 a 4-7. El archivo estaba bien; lo que estaba mal era la forma
   de vaciarlo. Se recorre en **abanico** —el mejor de cada celda, luego el segundo de cada celda—
   intercalando dificultades para que cualquier corte deje representados los dos extremos.
+- **Intercalar ordenando en vez de repartiendo.** El mismo fallo, cometido después en el otro eje.
+  La primera versión del abanico ordenaba cada ronda por lo extremo de su dificultad, y eso entrega
+  **bloques**: todos los de nivel 1, después todos los de nivel 10, después los de nivel 2… Un corte
+  a quince se los come antes de llegar al medio. Medido sobre el banco sembrado, `grid3x3` guardaba
+  uno de nivel 3, seis de 9 y ocho de 10 —**nada entre 4 y 8**— mientras su archivo tenía veintitrés
+  ejemplares de nivel 5 sin usar. Intercalar es repartir de uno en uno, no ordenar: ahora la ronda se
+  parte en cubos por nivel y se da una vuelta tomando uno de cada. El banco pasó a cubrir de 3 a 10
+  en esa familia, con dos ejercicios por nivel. Lo guarda I55.
+
+  Esto dice algo sobre la forma del error, no sólo sobre el error: el archivo tenía la cobertura las
+  dos veces. Un algoritmo de calidad-diversidad puede estar funcionando perfectamente y entregar un
+  banco monótono, porque **la cobertura no sobrevive sola al recorte**; hay que ordenarla para que
+  sobreviva. Por eso la prueba de que la fase sirve no puede leerse en el archivo, sólo en lo que
+  llega a la base de datos.
 
 ### Profundidad del archivo
 

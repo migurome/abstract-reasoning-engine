@@ -10,7 +10,9 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { it } from 'vitest';
 
-import { DEFAULT_CONFIG, generateBatch } from '../packages/engine/src/generate/generator.js';
+import { DEFAULT_CONFIG } from '../packages/engine/src/generate/generator.js';
+import { archiveExercises, illuminate } from '../packages/engine/src/generate/illuminate.js';
+import { getTernary } from '../packages/engine/src/rules/ternary.js';
 import type { Exercise } from '../packages/engine/src/generate/generator.js';
 import type { FamilyId } from '../packages/engine/src/families/types.js';
 import { renderScene, renderUnknown } from '../packages/render/src/svg.js';
@@ -48,7 +50,10 @@ function exerciseHtml(e: Exercise, n: number): string {
     <li><b>${LETTERS[w.option]}</b> — ${w.text} <code>${w.label ?? ''}</code></li>`).join('');
 
   const dna = e.program.ternary !== undefined
-    ? `${e.program.ternary.op}@${e.program.ternary.axis} (posiciones ocupadas)`
+    // Se usa el TEXTO del operador y no una glosa fija: la que había decia
+    // «posiciones ocupadas» para todos, y eso es falso en los aritméticos, que
+    // hablan de CUÁNTOS elementos hay y no de qué huecos ocupan.
+    ? `${e.program.ternary.op}@${e.program.ternary.axis} — ${getTernary(e.program.ternary.op).text}`
     : e.program.bindings
       .map((b) => `${b.op}(${String(b.channel)}@${b.axis}${b.params['delta'] !== undefined ? `, Δ=${b.params['delta']}` : ''}${b.params['values'] !== undefined ? `, [${String(b.params['values'])}]` : ''})`)
       .join(' + ');
@@ -113,14 +118,30 @@ it('genera out/demo.html', () => {
 
   const families: FamilyId[] = ['series', 'grid2x2', 'grid3x3', 'analogy', 'setgrid', 'countgrid'];
 
+  // Se siembra por ILUMINACIÓN, igual que `ensureBank` (doc 05.5). El muestreo con
+  // rechazo que había aquí enseñaba un banco que la aplicación ya no construye, y
+  // una página cuyo propósito es la REVISIÓN HUMANA debe mostrar exactamente lo que
+  // el usuario verá — incluida la variedad, que es lo que la fase 10 cambió.
+  const BUDGET = 250;
+  const PER_FAMILY = 10;
+
   for (const family of families) {
-    for (const d of [2, 4, 6, 8, 10]) {
-      const { exercises, stats: s } = generateBatch(
-        `demo-${family}-d${d}`, 2, { ...DEFAULT_CONFIG, family, targetDifficulty: d },
-      );
-      all.push(...exercises);
-      stats.push(`${family} d=${d}: ${s.accepted}/${s.attempted} aceptados (${((s.accepted / s.attempted) * 100).toFixed(0)}%) · rechazos: ${Object.entries(s.rejections).map(([k, v]) => `${k}×${v}`).join(', ') || 'ninguno'}`);
-    }
+    const r = illuminate(`demo-${family}`, BUDGET, { ...DEFAULT_CONFIG, family });
+    // El archivo sale en orden de ABANICO: los primeros N tocan N celdas distintas e
+    // intercalan dificultades, así que recortar por arriba conserva la cobertura en
+    // vez de dejar diez variantes del mismo ejercicio.
+    const ex = archiveExercises(r).slice(0, PER_FAMILY);
+    all.push(...ex);
+
+    const dif = ex.map((e) => e.quality.difficulty);
+    const firmas = new Set(ex.map((e) => (e.program.ternary !== undefined
+      ? e.program.ternary.op
+      : e.program.bindings.map((b) => `${b.op}:${String(b.channel)}`).sort().join('+'))));
+    stats.push(
+      `${family}: ${ex.length} ejercicios de ${r.stats.cells} celdas iluminadas `
+      + `(${r.stats.evaluated} evaluaciones · ${r.stats.fromMutation} colocados por mutación) `
+      + `· dificultad ${Math.min(...dif)}-${Math.max(...dif)} · ${firmas.size} combinaciones distintas`,
+    );
   }
 
   const html = `<!doctype html>
@@ -182,8 +203,8 @@ it('genera out/demo.html', () => {
   .flags { display:flex; flex-wrap:wrap; gap:10px; font-size:13px; margin-top:4px; }
 </style></head><body><div class="wrap">
 <h1>Motor de razonamiento abstracto — banco generado</h1>
-<p class="sub">${all.length} ejercicios generados proceduralmente, validados y explicados. Cinco familias: serie, matriz 2×2, matriz 3×3, analogía y matriz conjuntista.</p>
-<div class="runstats"><b>Telemetría de generación</b><br>${stats.map((s) => `<code>${s}</code>`).join('<br>')}</div>
+<p class="sub">${all.length} ejercicios generados proceduralmente, validados y explicados. Seis familias: serie, matriz 2×2, matriz 3×3, analogía, matriz conjuntista y matriz aritmética.</p>
+<div class="runstats"><b>Telemetría de generación</b> — búsqueda por iluminación (MAP-Elites), una celda del mapa por combinación de dificultad, lógicas efectivas y reglas<br>${stats.map((s) => `<code>${s}</code>`).join('<br>')}</div>
 ${all.map((e, i) => exerciseHtml(e, i + 1)).join('')}
 </div>
 <script>

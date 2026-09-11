@@ -295,6 +295,7 @@ I52  la iluminación cubre MÁS tipos distintos que el muestreo con rechazo,
      al mismo presupuesto de evaluaciones
 I53  el archivo no guarda dos veces el mismo ejercicio
 I54  vaciar el archivo en abanico conserva la cobertura
+I55  vaciar el archivo reparte las dificultades en vez de entregarlas por bloques
 ```
 
 I52 es de otra naturaleza que el resto de este documento: no comprueba una propiedad del motor,

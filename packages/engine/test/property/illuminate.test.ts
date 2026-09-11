@@ -118,6 +118,30 @@ describe('iluminación', () => {
     expect(tocadas.size).toBe(primeros.length);
   });
 
+  it('I55 · vaciar el archivo reparte las dificultades, no las entrega por bloques', () => {
+    // I54 comprueba que el vaciado conserva la cobertura de CELDAS; esto comprueba
+    // lo mismo en el eje de la DIFICULTAD, que es por donde se coló el fallo. El
+    // orden anterior ordenaba por lo extremo del nivel, así que entregaba todos los
+    // de nivel 1, luego todos los de 10, luego los de 2… y un banco de quince se
+    // quedaba sin nada en el medio: `grid3x3` guardaba 1 de nivel 3, 6 de 9 y 8 de
+    // 10, con veintitrés ejemplares de nivel 5 sin usar en el archivo.
+    const r = illuminate('spread', 300, { ...DEFAULT_CONFIG, family: 'grid3x3' });
+    const ex = archiveExercises(r);
+    const niveles = new Set(ex.map((e) => e.quality.difficulty));
+    expect(niveles.size).toBeGreaterThan(2);
+
+    // La garantía del reparto: los primeros k tocan tantos niveles como sea posible.
+    for (const k of [5, 10, 15]) {
+      const primeros = ex.slice(0, k);
+      const tocados = new Set(primeros.map((e) => e.quality.difficulty));
+      expect(
+        tocados.size,
+        `los primeros ${k} ejercicios sólo cubren ${tocados.size} niveles de dificultad ` +
+        `de los ${niveles.size} que hay en el archivo`,
+      ).toBe(Math.min(k, niveles.size));
+    }
+  });
+
   it('cada ejercicio del archivo sigue pasando todas las puertas', () => {
     // Los ejemplares llegan por mutación, no por muestreo, pero se validan igual.
     const r = illuminate('gate', 200, { ...DEFAULT_CONFIG, family: 'series' });

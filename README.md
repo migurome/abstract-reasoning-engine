@@ -66,7 +66,8 @@ npm test                   # motor + frontera web (88 tests)
 npm run typecheck          # motor + aplicación web
 npm run build              # build de producción
 
-npm run demo               # genera out/demo.html: banco estático de las 4 familias
+npm run demo               # genera out/demo.html: banco estático de las 6 familias,
+                           # sembrado por iluminación igual que la aplicación
 npm run calib              # mide el control de la dificultad, por familia
 npm run inspect            # vuelca ejercicios en texto
 ```

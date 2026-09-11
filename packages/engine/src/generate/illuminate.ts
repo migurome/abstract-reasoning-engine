@@ -232,27 +232,51 @@ export function illuminate(
  * que estaba mal era la forma de vaciarlo.
  *
  * Dentro de cada ronda se alternan las dificultades, para que un corte temprano no
- * deje el banco sin ejercicios fáciles ni difíciles.
+ * deje el banco sin ejercicios fáciles ni difíciles. Y **alternar es repartir de uno
+ * en uno, no ordenar**: la primera versión ordenaba la ronda por lo extremo de su
+ * dificultad, lo que entrega BLOQUES enteros —todos los de nivel 1, después todos
+ * los de nivel 10, después los de nivel 2…— y un corte a quince se los come casi
+ * todos antes de llegar al medio. Medido sobre el banco sembrado: `grid3x3` guardaba
+ * uno de dificultad 3, seis de 9 y ocho de 10, y **nada entre 4 y 8**, mientras su
+ * archivo tenía veintitrés ejemplares de nivel 5. Es el mismo fallo del párrafo
+ * anterior cometido en el otro eje: el archivo estaba bien y el vaciado lo tiraba.
  */
+
+/** Orden de «los extremos primero»: 1, 10, 2, 9, 3, 8, 4, 7, 5, 6. */
+function extremeness(d: number): number {
+  return Math.min(d, 11 - d) * 2 + (d > 5 ? 1 : 0);
+}
 export function archiveExercises(r: IlluminationResult): Exercise[] {
   const cells = [...r.archive.values()];
   const maxDepth = Math.max(0, ...cells.map((c) => c.length));
   const out: Exercise[] = [];
 
   for (let rank = 0; rank < maxDepth; rank++) {
-    const round = cells
-      .map((c) => c[rank])
-      .filter((e): e is ArchiveEntry => e !== undefined)
-      .sort((a, b) => {
-        const da = a.exercise.quality.difficulty;
-        const db = b.exercise.quality.difficulty;
-        // Se intercalan los niveles: 1, 10, 2, 9, 3, 8… así cualquier corte deja
-        // representados los dos extremos.
-        const ka = Math.min(da, 11 - da) * 2 + (da > 5 ? 1 : 0);
-        const kb = Math.min(db, 11 - db) * 2 + (db > 5 ? 1 : 0);
-        return ka - kb || b.fitness - a.fitness;
-      });
-    for (const e of round) out.push(e.exercise);
+    const round = cells.map((c) => c[rank]).filter((e): e is ArchiveEntry => e !== undefined);
+
+    // Un cubo por nivel de dificultad, cada uno con los suyos de mejor a peor.
+    const buckets = new Map<number, ArchiveEntry[]>();
+    for (const e of round) {
+      const d = e.exercise.quality.difficulty;
+      const b = buckets.get(d) ?? [];
+      b.push(e);
+      buckets.set(d, b);
+    }
+    const levels = [...buckets.keys()].sort((a, b) => extremeness(a) - extremeness(b));
+    for (const lv of levels) {
+      (buckets.get(lv) as ArchiveEntry[]).sort((a, b) => b.fitness - a.fitness);
+    }
+
+    // Y ahora la vuelta de reparto: uno de cada nivel antes de repetir nivel. Así
+    // los primeros N tocan tantos niveles distintos como haya, que es la garantía
+    // que el banco necesita para poder seleccionar por habilidad.
+    const deepest = Math.max(0, ...[...buckets.values()].map((b) => b.length));
+    for (let k = 0; k < deepest; k++) {
+      for (const lv of levels) {
+        const e = (buckets.get(lv) as ArchiveEntry[])[k];
+        if (e !== undefined) out.push(e.exercise);
+      }
+    }
   }
   return out;
 }
