@@ -91,13 +91,13 @@ niveles 5–10 a cubrir de 1 a 10.
 
 ### Calibración por familia (400 ejercicios por familia, fase 6)
 
-| Familia | r | Rango alcanzado | Objetivo 1 | 5 | 10 |
-|---|---|---|---|---|---|
-| `series` | 0,79 | 1–10 | 1,4 | 4,5 | 8,8 |
-| `grid 2×2` | 0,70 | 2–10 | 3,3 | 3,6 | 6,4 |
-| `grid 3×3` | 0,78 | 3–10 | 3,4 | 3,5 | 6,6 |
-| `analogy` | 0,87 | 2–10 | 2,3 | 5,3 | 8,3 |
-| `setgrid` | 0,83 | 6–9 | 6,0 | 7,2 | 8,7 |
+| Familia | r | Rango alcanzado | Cobertura |
+|---|---|---|---|
+| `series` | 0,87 | 1–10 | 10/10 |
+| `grid 2×2` | 0,75 | 2–10 | 9/10 |
+| `grid 3×3` | 0,78 | 3–10 | 8/10 |
+| `analogy` | 0,89 | 2–10 | 9/10 |
+| `setgrid` | 0,86 | 6–9 | 4/10 |
 
 Dos observaciones que la tabla hace visibles y conviene no maquillar:
 
@@ -117,9 +117,12 @@ Dos observaciones que la tabla hace visibles y conviene no maquillar:
   real entre una unión sobre seis posiciones y una diferencia sobre nueve es una pregunta sobre
   personas, no sobre estructura.
 
-El tramo alto de las matrices queda por debajo del objetivo: con el catálogo actual y dos canales
-biaxiales, una matriz `grid` no llega al 10 de forma fiable. Se corrige ampliando el catálogo, no
-retocando la fórmula, que es lo que haría un ajuste cosmético.
+El tramo alto de las matrices estuvo mucho tiempo fuera de alcance, y la corrección ilustra bien
+el criterio: **se amplió el catálogo, no se retocó la fórmula.** Con sólo dos canales capaces de
+gobernar los dos ejes (`slot` y `rot`) una matriz no acumulaba complejidad suficiente y no producía
+ni un ejercicio de dificultad 9 o 10 —cero de 75—. Con cuatro canales biaxiales y una quinta lógica
+en el tramo más alto, recuperan la escala entera. Tocar los coeficientes habría movido el número
+sin cambiar el ejercicio, que es exactamente lo que un ajuste cosmético hace.
 
 ### Dos términos que leían cero en silencio
 

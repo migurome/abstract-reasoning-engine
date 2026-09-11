@@ -162,11 +162,11 @@ niveles de dificultad:
 
 | Familia | Aceptación | Rechazo dominante | r objetivo/medida | Rango de dificultad |
 |---|---|---|---|---|
-| `series` | 34,6 % | `NO_PROGRAM_FOUND` | 0,79 | 1–10 |
-| `grid 2×2` | 51,0 % | `AMBIGUOUS` | 0,70 | 2–10 |
-| `grid 3×3` | 40,8 % | `DEGENERATE_BOARD` | 0,78 | 3–10 |
-| `analogy` | 26,8 % | `AMBIGUOUS` | 0,87 | 2–10 |
-| `setgrid` | 71,6 % | `SINGLETON_KEY` | 0,83 | 6–9 |
+| `series` | 35,2 % | `NO_PROGRAM_FOUND` | 0,87 | 1–10 |
+| `grid 2×2` | 45,7 % | `DEGENERATE_BOARD` | 0,75 | 2–10 |
+| `grid 3×3` | 44,6 % | `DEGENERATE_BOARD` | 0,78 | 3–10 |
+| `analogy` | 39,9 % | `RULE_FAILED` | 0,89 | 2–10 |
+| `setgrid` | 67,2 % | `SINGLETON_KEY` | 0,86 | 6–9 |
 
 Tres lecturas que la tabla de riesgo predijo y los datos confirman:
 
@@ -182,15 +182,25 @@ Tres lecturas que la tabla de riesgo predijo y los datos confirman:
 - **`DEGENERATE_BOARD` domina en 3×3** porque nueve celdas dan muchas más ocasiones de repetir una
   casilla que seis.
 
-Y una observación sobre `setgrid` que conviene no maquillar: **su 71,6 % está por encima de la
-banda sana** que el propio doc 12 declara (20-70 %), y el criterio de ese documento es que una
-aceptación demasiado alta es tan mala señal como una demasiado baja. La explicación, que hay que
-comprobar y no suponer, es que en esta familia casi toda la validación se ha movido AL
-MUESTREADOR: la condición de solape propio, el resultado no vacío y `C ∉ {A, B}` se imponen al
-construir, así que lo que llega a las puertas ya viene filtrado. Es el mismo argumento por el que
-la banda se subió de 5-30 % a 20-70 % en su día. Queda como punto de vigilancia: si la revisión
-humana encuentra ítems conjuntistas defectuosos, el sospechoso número uno es que una puerta no
-esté mirando lo que debería en esta familia.
+### La variedad de `setgrid` no puede venir de las reglas
+
+Hay una medida que obligó a replantear esta familia. Con cuatro operadores en total —y sólo XOR y
+diferencia en el tramo alto— la firma de reglas daba **2 combinaciones distintas en 75
+ejercicios**. Un usuario que practicara conjuntistas difíciles vería la misma lógica una y otra
+vez, y el tope de sobreexposición del doc 12 no puede crear una variedad que el motor no tiene.
+
+La salida no era inventar más operadores: no hay más operaciones de conjuntos. Lo que distingue de
+verdad dos ítems conjuntistas es **la forma de la rejilla**: un XOR sobre cuatro posiciones y otro
+sobre nueve no se parecen en nada al resolverlos. Muestrear entre 2×2, 2×3, 3×2 y 3×3 según la
+dificultad sube el recuento a **13 combinaciones reales**, y la firma R9 pasa a incluir la rejilla
+para medir lo que de verdad se repite.
+
+De paso, esto arregló algo que estaba anotado como punto de vigilancia: la aceptación de `setgrid`
+estaba en 71,6 %, por encima de la banda sana (20-70 %) que el propio doc 12 declara. Con más
+formas de rejilla baja a 67,2 % y entra en banda. La explicación de por qué estaba alta sigue
+siendo válida y conviene no perderla: en esta familia casi toda la validación se ha movido AL
+MUESTREADOR —solape propio, resultado no vacío, `C ∉ {A, B}`— así que lo que llega a las puertas
+ya viene filtrado.
 
 ### F6 · `setgrid` — matriz conjuntista 3×3
 

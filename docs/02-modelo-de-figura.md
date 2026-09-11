@@ -156,8 +156,15 @@ Algoritmo:
    Si `stroke = 0` y `fill = none`, el elemento es invisible → se elimina de la escena.
    (Esto captura un fallo real: dos escenas que difieren sólo en atributos no observables.)
 
-   Y una invisibilidad que se pasó por alto hasta que los tests compararon píxeles: **hay
-   glifos que no admiten relleno**. `line`, `cross`, `arrow` y `arc` son trazos abiertos, y el
+   El interior de una figura sólo se ve si se dan **tres** condiciones a la vez, y las tres son
+   simétricas: el glifo admite relleno, hay densidad de relleno, y el tono no es blanco. Faltando
+   cualquiera, el interior queda del color del fondo.
+
+   La tercera tardó más en aparecer. El renderer mezcla el tono con el blanco del fondo según la
+   densidad, y **mezclar blanco con blanco es blanco a cualquier densidad**: con el tono en
+   blanco, los cinco niveles de relleno se pintan idénticos, y dos opciones que sólo diferían en
+   el relleno tenían claves distintas y píxeles iguales. La detectó el test I34 al comparar
+   imágenes, igual que su caso hermano: **hay glifos que no admiten relleno**. `line`, `cross`, `arrow` y `arc` son trazos abiertos, y el
    renderer los emite con `fill="none"`, así que en ellos el canal `fill` —y con él `tone` y
    `hatch`, que sólo se ven sobre el relleno— no existe. Es el mismo tipo de invisibilidad que
    la de `rot` sobre un círculo, pero sobre el otro eje. Sin anularlo, dos opciones que sólo

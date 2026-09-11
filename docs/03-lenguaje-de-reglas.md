@@ -112,9 +112,25 @@ Un canal biaxial exige dos cosas del operador, las dos comprobables:
    y la última fila sale aplastada contra el tope; además dejaría de existir *una* progresión
    común a todos los carriles, que es lo que el solver busca.
 
-En el MVP sólo `slot` y `rot` cumplen ambas, y no es casualidad: son los dos canales cíclicos
-amplios. Son también los que producen las matrices reconocibles del material real — el punto que
-se desplaza en diagonal, la figura que gira en los dos sentidos.
+Cuatro canales las cumplen: `slot`, `rot`, `tone` y `fill`. Los dos primeros son los cíclicos
+amplios y producen las matrices reconocibles del material real —el punto que se desplaza en
+diagonal, la figura que gira en los dos sentidos—; los otros dos recorren su escala y vuelven a
+empezar, que es lo mismo que hace un ciclo y se lee igual de bien bajando por las columnas que
+avanzando por las filas.
+
+`size` y `sides` quedan fuera a propósito aunque técnicamente podrían: que una figura enorme pase
+de golpe a ser diminuta, o un octógono a triángulo, se lee como un error de dibujo y no como una
+regla.
+
+El repertorio se midió antes de ampliarlo, y la medida es la que obligó a hacerlo. Con sólo `slot`
+y `rot`, **las matrices no producían ni un solo ejercicio de dificultad 9 o 10** —cero de 75 en
+ambas—, y su variedad era ínfima: 7 y 8 combinaciones distintas de reglas en 75 ítems, con una
+sola cubriendo el 30 % del banco. Con cuatro canales biaxiales y una quinta lógica en el tramo más
+alto pasan a 27 y 23 combinaciones y recuperan la escala entera.
+
+La quinta lógica se concede **sólo a familias de varios ejes**. Una serie con cuatro lógicas sobre
+seis casillas satura los retículos y se rechaza casi siempre; una matriz tiene dos ejes donde
+repartirlas.
 
 Se verifica en construcción y da tres beneficios de golpe:
 

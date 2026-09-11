@@ -15,7 +15,7 @@
  *   · un ciclo exige que la semilla arranque en la fase correcta.
  */
 
-import { ROT_STEPS, SIDES_MIN } from '../core/lattices.js';
+import { FILL, ROT_STEPS, SIDES_MIN, TONE } from '../core/lattices.js';
 import { channelSize, type ItemChannel } from '../core/channels.js';
 import type { Rng } from '../core/rng.js';
 import { makeItem, slotCount, type Glyph, type Item, type Layout, type Scene } from '../core/scene.js';
@@ -49,6 +49,9 @@ const ROTATABLE: readonly Glyph[] = [
   { kind: 'cross' }, { kind: 'arc' },
 ];
 
+const TONE_SIZE = TONE.length;
+const FILL_SIZE = FILL.length;
+
 const NEUTRAL: readonly Glyph[] = [
   { kind: 'dot' }, { kind: 'circle' }, { kind: 'square' }, { kind: 'triangle' },
   { kind: 'polygon', n: 5 }, { kind: 'star', n: 5 },
@@ -58,28 +61,29 @@ interface ChannelSpec {
   readonly channel: ItemChannel | 'count';
   readonly weight: number;
   readonly glyphNeed: 'rotatable' | 'polygon' | 'fillable' | 'none';
-  /**
-   * ¿Puede este canal gobernar los DOS ejes de una matriz a la vez?
-   *
-   * Hacen falta dos condiciones, y las dos son restrictivas:
-   *
-   *  1. El operador debe ser RELATIVO (leer el valor anterior y desplazarlo). Uno
-   *     absoluto como `CYCLE` escribe `valores[c mod k]` ignorando lo que hubiera,
-   *     así que la regla de filas borraría la de columnas y ésta quedaría
-   *     decorativa: rechazo `RULE_ELIMINATES_NOTHING` garantizado.
-   *  2. El retículo debe dar la vuelta (`wrap`). Con saturación, el recorrido
-   *     acumulado de los dos ejes desborda el retículo y la fila de abajo sale
-   *     aplastada contra el tope; además el solver ya no encontraría UNA progresión
-   *     común a todos los carriles.
-   *
-   * Sólo `slot` y `rot` cumplen ambas, y no por casualidad: son los dos canales
-   * cíclicos amplios. Son también los que producen las matrices reconocibles del
-   * material real, el punto que se desplaza en diagonal y la figura que gira en
-   * los dos sentidos.
-   */
-  readonly biaxial?: boolean;
   /** `laneLen` = casillas del carril de ESE eje, no del tablero entero. */
   sample(rng: Rng, laneLen: number, layout: Layout): { op: OperatorId; params: Params; seedValue: number } | null;
+
+  /**
+   * Muestreo para el papel BIAXIAL: gobernar los DOS ejes de una matriz a la vez.
+   *
+   * Existe como método aparte y no como bandera porque el papel exige parámetros
+   * DISTINTOS de los del papel normal, y las dos condiciones son estrictas:
+   *
+   *  1. Operador RELATIVO (leer el valor anterior y desplazarlo). Uno absoluto como
+   *     `CYCLE` escribe `valores[c mod k]` ignorando lo que hubiera, así que la
+   *     regla de filas borraría la de columnas y ésta quedaría decorativa: rechazo
+   *     `RULE_ELIMINATES_NOTHING` garantizado.
+   *  2. Retículo CÍCLICO (`wrap`). Con saturación, el recorrido acumulado de los dos
+   *     ejes desborda y la última fila sale aplastada contra el tope; además el
+   *     solver dejaría de encontrar UNA progresión común a todos los carriles.
+   *
+   * Un canal sin este método no puede ser biaxial. `size` y `sides` quedan fuera a
+   * propósito aunque técnicamente podrían: que una figura enorme pase de golpe a
+   * ser diminuta, o un octógono a triángulo, se lee como un error de dibujo y no
+   * como una regla.
+   */
+  sampleBiaxial?(rng: Rng, layout: Layout): { op: OperatorId; params: Params; seedValue: number } | null;
 }
 
 function gcd(a: number, b: number): number {
@@ -128,18 +132,27 @@ function periodicOp(laneLen: number, values: readonly number[]): OperatorId {
 
 const CHANNELS: readonly ChannelSpec[] = [
   {
-    channel: 'slot', weight: 5, glyphNeed: 'none', biaxial: true,
+    channel: 'slot', weight: 5, glyphNeed: 'none',
     sample(rng, _laneLen, layout) {
       const n = slotCount(layout);
       const delta = rng.pick([1, -1, 2, -2, 3].filter((d) => Math.abs(d) < n / 2 + 1));
       return { op: 'PROGRESSION', params: { delta, boundary: 'wrap' }, seedValue: rng.int(n) };
     },
+    sampleBiaxial(rng, layout) {
+      const n = slotCount(layout);
+      const delta = rng.pick([1, -1, 2, -2].filter((d) => Math.abs(d) < n / 2 + 1));
+      return { op: 'PROGRESSION', params: { delta, boundary: 'wrap' }, seedValue: rng.int(n) };
+    },
   },
   {
-    channel: 'rot', weight: 4, glyphNeed: 'rotatable', biaxial: true,
+    channel: 'rot', weight: 4, glyphNeed: 'rotatable',
     sample(rng) {
       // Múltiplos de 45 y 90 grados: los giros que aparecen en el material real.
       const delta = rng.pick([6, -6, 3, -3, 8, -8, 12]);
+      return { op: 'PROGRESSION', params: { delta, boundary: 'wrap' }, seedValue: rng.int(ROT_STEPS) };
+    },
+    sampleBiaxial(rng) {
+      const delta = rng.pick([6, -6, 8, -8, 12]);
       return { op: 'PROGRESSION', params: { delta, boundary: 'wrap' }, seedValue: rng.int(ROT_STEPS) };
     },
   },
@@ -153,6 +166,15 @@ const CHANNELS: readonly ChannelSpec[] = [
       const values = rng.pick([[2, 0], [0, 2], [2, 1]]);
       return { op: periodicOp(laneLen, values), params: { values }, seedValue: values[0] as number };
     },
+    // El tono recorre blanco -> gris -> negro y vuelve: es un ciclo de tres, igual
+    // de legible al bajar por las columnas que al avanzar por las filas.
+    sampleBiaxial(rng) {
+      return {
+        op: 'PROGRESSION',
+        params: { delta: rng.chance() ? 1 : -1, boundary: 'wrap' },
+        seedValue: rng.int(TONE_SIZE),
+      };
+    },
   },
   {
     channel: 'fill', weight: 3, glyphNeed: 'fillable',
@@ -165,6 +187,15 @@ const CHANNELS: readonly ChannelSpec[] = [
       const start = startForProgression(rng, 5, delta, laneLen - 1);
       if (start === null) return null;
       return { op: 'PROGRESSION', params: { delta, boundary: 'fail' }, seedValue: start };
+    },
+    // La escala de relleno va de vacío a sólido; darle la vuelta es volver a
+    // empezar, que es lo mismo que hace un ciclo y se lee igual de bien.
+    sampleBiaxial(rng) {
+      return {
+        op: 'PROGRESSION',
+        params: { delta: rng.chance() ? 1 : -1, boundary: 'wrap' },
+        seedValue: rng.int(FILL_SIZE),
+      };
     },
   },
   {
@@ -214,6 +245,11 @@ function ruleCountFor(difficulty: number, rng: Rng, minRules: number): number {
     : difficulty <= 4 ? (rng.chance(3, 4) ? 0 : 1)
     : difficulty <= 6 ? 1
     : difficulty <= 8 ? (rng.chance(1, 2) ? 1 : 2)
+    // El tramo más alto admite una lógica más, pero SÓLO en familias de varios
+    // ejes. Una serie con cuatro lógicas sobre seis casillas satura los retículos
+    // y se rechaza casi siempre; una matriz tiene dos ejes donde repartirlas, y sin
+    // ese escalón no producía ni un solo ítem de dificultad 9 o 10.
+    : minRules > 1 && difficulty >= 10 && rng.chance(1, 2) ? 3
     : 2;
   return minRules + extra;
 }
@@ -261,7 +297,7 @@ function planMultiAxis(
   // acompañante. Es la matriz fácil, y está bien que exista en la parte baja
   // de la escala.
   if (nRules >= 3) {
-    const biaxial = pool.filter((c) => c.biaxial === true);
+    const biaxial = pool.filter((c) => c.sampleBiaxial !== undefined);
     if (biaxial.length > 0) {
       const shared = rng.pick(biaxial);
       for (const axis of axes) plan.push({ spec: shared, axis });
@@ -375,13 +411,18 @@ export function sampleProgram(rng: Rng, cfg: SampleConfig): SampledProgram | nul
 
   for (const { spec, axis } of chosen) {
     const laneLen = laneLenOf(axis);
+    // Un canal que aparece en dos ejes está en el papel biaxial y necesita su
+    // propio muestreo: relativo y cíclico, o las dos reglas no componen.
+    const isBiaxial = chosen.filter((x) => x.spec.channel === spec.channel).length > 1;
 
     // Se reintentan los parámetros en lugar de abandonar el programa entero: la
     // condición de periodo descarta parámetros concretos, no la combinación de
     // canales. Sin reintento, el rechazo sólo cambiaría de nombre.
     let s: { op: OperatorId; params: Params; seedValue: number } | null = null;
     for (let attempt = 0; attempt < 12; attempt++) {
-      const cand = spec.sample(rng, laneLen, layout);
+      const cand = isBiaxial && spec.sampleBiaxial !== undefined
+        ? spec.sampleBiaxial(rng, layout)
+        : spec.sample(rng, laneLen, layout);
       if (cand === null) continue;
       if (soleRule && spec.channel !== 'count') {
         const size = channelSize(spec.channel, layout);
@@ -400,8 +441,7 @@ export function sampleProgram(rng: Rng, cfg: SampleConfig): SampledProgram | nul
     // fila^c(columna^r(...)) sólo es limpia con desplazamientos constantes, y con
     // aceleración el desplazamiento de una fila depende de en qué fila esté.
     const cyclic = spec.channel === 'slot' || spec.channel === 'rot';
-    const biaxialHere = chosen.filter((x) => x.spec.channel === spec.channel).length > 1;
-    if (accelBudget > 0 && cyclic && !biaxialHere && s.op === 'PROGRESSION' && laneLen >= 4) {
+    if (accelBudget > 0 && cyclic && !isBiaxial && s.op === 'PROGRESSION' && laneLen >= 4) {
       const delta0 = typeof s.params['delta'] === 'number' ? s.params['delta'] : 1;
       bindings.push({
         op: 'ACCEL_PROG', channel: spec.channel, selector: { kind: 'all' }, axis,
@@ -481,9 +521,13 @@ export interface SampledSetProgram {
 function setSizeFor(difficulty: number, nSlots: number, rng: Rng): number {
   // Mínimo 2: con un solo elemento no puede haber solape propio (algo compartido y
   // algo propio a la vez), y sin solape propio las cuatro relaciones no se
-  // distinguen entre sí.
-  const lo = difficulty <= 6 ? 2 : 3;
-  const hi = difficulty <= 3 ? 3 : difficulty <= 6 ? 4 : Math.min(5, nSlots - 1);
+  // distinguen entre sí. El techo se acota además por la rejilla: sobre cuatro
+  // huecos, dos conjuntos de cuatro no dejan nada propio a ninguno.
+  const lo = 2;
+  const hi = Math.min(
+    difficulty <= 3 ? 3 : difficulty <= 6 ? 4 : 5,
+    Math.max(2, nSlots - 1),
+  );
   return rng.range(lo, Math.max(lo, hi));
 }
 
@@ -508,10 +552,16 @@ export function sampleSetProgram(rng: Rng, cfg: SampleConfig): SampledSetProgram
   //
   // El tamaño de la rejilla es una palanca de dificultad REAL, no cosmética:
   // comparar dos conjuntos sobre nueve posiciones exige nueve comprobaciones donde
-  // sobre seis exige seis. Junto con el operador, es lo único que de verdad hace
-  // difícil un ítem conjuntista.
-  const big = cfg.targetDifficulty >= 7 || (cfg.targetDifficulty >= 4 && rng.chance());
-  const layout: Layout = big ? { kind: 'grid', rows: 3, cols: 3 } : { kind: 'grid', rows: 2, cols: 3 };
+  // sobre cuatro exige cuatro. Y es además la ÚNICA fuente de variedad que tiene
+  // esta familia: con cuatro operadores en total, y sólo dos de ellos en el tramo
+  // alto, medir la variedad por la firma de reglas daba 2 firmas distintas en 75
+  // ejercicios. La forma de la rejilla es lo que hace que dos XOR no se parezcan.
+  const shapes: readonly Layout[] = cfg.targetDifficulty <= 3
+    ? [{ kind: 'grid', rows: 2, cols: 2 }, { kind: 'grid', rows: 2, cols: 3 }]
+    : cfg.targetDifficulty <= 6
+      ? [{ kind: 'grid', rows: 2, cols: 3 }, { kind: 'grid', rows: 3, cols: 2 }, { kind: 'grid', rows: 2, cols: 2 }]
+      : [{ kind: 'grid', rows: 3, cols: 3 }, { kind: 'grid', rows: 2, cols: 3 }, { kind: 'grid', rows: 3, cols: 2 }];
+  const layout = rng.pick(shapes);
   const nSlots = slotCount(layout);
   const opId = setOpFor(cfg.targetDifficulty, rng);
   const op = getTernary(opId);

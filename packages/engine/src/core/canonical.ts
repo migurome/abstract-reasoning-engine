@@ -102,10 +102,23 @@ function canonItem(item: Item): CanonItem {
 
   // Atributos que no se pueden observar deben anularse, o dos escenas
   // indistinguibles producirían claves distintas.
-  const fillable = isFillable(glyph);
-  const fill = fillable ? attrs.fill : 0;            // un trazo abierto no se rellena
-  const tone = fill === 0 ? 0 : attrs.tone;          // sin relleno, el tono no se ve
-  const hatch = fill === 0 || fill === 4 ? 0 : attrs.hatch; // ni vacío ni sólido muestran trama
+  //
+  // El interior de una figura sólo se ve si se dan TRES condiciones a la vez, y son
+  // simétricas entre sí: el glifo admite relleno, hay densidad de relleno, y el tono
+  // no es blanco. Faltando cualquiera de las tres, el interior queda del color del
+  // fondo y ni el relleno ni el tono son observables.
+  //
+  // La tercera condición se pasó por alto durante mucho tiempo. El renderer mezcla
+  // el tono con el blanco del fondo según la densidad, y `mezclar(blanco, d)` es
+  // blanco PARA CUALQUIER d: con el tono en blanco, los cinco niveles de relleno se
+  // pintan idénticos. Dos opciones que sólo diferían en el relleno tenían claves
+  // canónicas distintas y píxeles iguales, y la puerta G4 las dejaba pasar. Lo
+  // detectó el test I34 al comparar imágenes, igual que el caso hermano de los
+  // trazos abiertos.
+  const inked = isFillable(glyph) && attrs.fill !== 0 && attrs.tone !== 0;
+  const fill = inked ? attrs.fill : 0;
+  const tone = inked ? attrs.tone : 0;
+  const hatch = !inked || fill === 4 ? 0 : attrs.hatch; // ni vacío ni sólido muestran trama
   const n = glyph.kind === 'polygon' || glyph.kind === 'star' ? (glyph.n ?? 0) : 0;
 
   return {

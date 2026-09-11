@@ -59,9 +59,25 @@ type StoredDerivation = {
   whyNot: { option: number; label: string | null; text: string }[];
 };
 
-/** Firma de la COMBINACIÓN de operadores: control de sobreexposición (riesgo R9). */
+/**
+ * Firma del ejercicio: control de sobreexposición (riesgo R9).
+ *
+ * Debe capturar «qué hace que este ejercicio se parezca a aquél». Para un programa
+ * serial eso es la combinación de operadores y canales, que ya da decenas de firmas
+ * distintas. Para uno conjuntista NO basta: sólo hay cuatro operadores en total, y
+ * en el tramo alto sólo dos, así que la firma daba 2 valores distintos en 75
+ * ejercicios y el tope de R9 medía algo que no era el problema.
+ *
+ * Lo que distingue de verdad dos ítems conjuntistas es la FORMA DE LA REJILLA: un
+ * XOR sobre cuatro posiciones y otro sobre nueve no se parecen en nada al
+ * resolverlos. Incluirla sube el recuento a trece combinaciones reales.
+ */
 function ruleSignature(e: Exercise): string {
-  if (e.program.ternary !== undefined) return `${e.program.ternary.op}:slot`;
+  if (e.program.ternary !== undefined) {
+    const l = e.cells[0]?.layout;
+    const shape = l !== undefined && l.kind === 'grid' ? `${l.rows}x${l.cols}` : 'n/a';
+    return `${e.program.ternary.op}@${shape}`;
+  }
   return e.program.bindings
     .map((b) => `${b.op}:${b.channel}`)
     .sort()

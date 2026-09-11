@@ -21,6 +21,7 @@ que la respuesta marcada es correcta y de que ninguna otra lo es.
 | 7 | Operadores conjuntistas (`∪ ∩ △ ∖`) y familia `setgrid` | ✅ |
 | — | Auditoría: 13 defectos corregidos (recorte, fuga de la clave, capas, R9) | ✅ |
 | 8 | Lectura de conjunto: `H` reconoce el movimiento del conjunto, no sólo el de cada elemento | ✅ |
+| — | Techo y variedad de las matrices: 4 canales biaxiales, 5ª lógica, rejillas conjuntistas | ✅ |
 | 8+ | MAP-Elites, IRT 2PL, correspondencia más allá del coste mínimo | pendiente |
 
 79 tests en verde: propiedades, gauntlet de generación, arquitectura y renderizado —
@@ -31,11 +32,11 @@ pedida y la estimada:
 
 | Familia | Aceptación | r | Rango de dificultad |
 |---|---|---|---|
-| `series` | 35,3 % | 0,87 | 1–10 |
-| `grid 2×2` | 63,5 % | 0,73 | 2–8 |
-| `grid 3×3` | 50,1 % | 0,79 | 3–8 |
-| `analogy` | 40,4 % | 0,89 | 2–10 |
-| `setgrid` | 72,3 % | 0,83 | 6–9 |
+| `series` | 35,2 % | 0,87 | 1–10 |
+| `grid 2×2` | 45,7 % | 0,75 | 2–10 |
+| `grid 3×3` | 44,6 % | 0,78 | 3–10 |
+| `analogy` | 39,9 % | 0,89 | 2–10 |
+| `setgrid` | 67,2 % | 0,86 | 6–9 |
 
 Ninguna familia cubre la escala entera, y no es un defecto de calibración sino de formato. Una
 matriz sin regla de columna repite la primera columna en todas las filas, así que dos lógicas son
@@ -45,9 +46,9 @@ simplifique. La escala se mantiene global a propósito —un 6 significa lo mism
 familias— porque es lo que necesitan el Elo y la selección adaptativa, que eligen el siguiente
 ítem del banco entero.
 
-El 71,6 % de `setgrid` está por encima de la banda sana declarada (20-70 %) y queda como punto de
-vigilancia: en esa familia casi toda la validación se movió al muestreador, así que lo que llega a
-las puertas ya viene filtrado.
+Todas las familias están dentro de la banda sana de aceptación (20-70 %). Que una tasa demasiado
+alta es tan mala señal como una demasiado baja no es una frase hecha: `setgrid` estuvo en 71,6 % y
+la causa resultó ser real —le faltaba variedad geométrica— no una puerta laxa.
 
 ## Uso
 

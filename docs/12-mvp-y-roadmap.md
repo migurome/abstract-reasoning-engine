@@ -173,6 +173,38 @@ numérico). Es ternario como los conjuntistas, y la interfaz `TernaryOperator` y
 sirve; lo que falta es decidir qué significa «sumar tamaños» sin desbordar el
 retículo, que es una decisión de diseño y no de implementación.
 
+### Techo y variedad de las matrices
+
+Una revisión del estado tras la fase 8 encontró dos huecos que ninguna prueba señalaba porque
+ninguna los medía:
+
+- Las matrices **no producían ni un solo ejercicio de dificultad 9 o 10**: cero de 75 en 2×2 y en
+  3×3. No era una verdad sobre las matrices —el material real las tiene durísimas— sino el límite
+  del repertorio: sólo `slot` y `rot` podían gobernar los dos ejes.
+- La variedad era pobre y desigual. 7 y 8 combinaciones de reglas distintas en 75 ítems, con una
+  sola cubriendo el 30 % del banco; `setgrid`, sólo **2**.
+
+Ambas se corrigieron ampliando lo que el motor sabe hacer, no la fórmula que lo mide:
+
+| | antes | después |
+|---|---|---|
+| Canales biaxiales | `slot`, `rot` | + `tone`, `fill` |
+| Lógicas máximas en una matriz | 4 | 5 (sólo familias multieje) |
+| Formas de rejilla en `setgrid` | 2 | 4 (2×2, 2×3, 3×2, 3×3) |
+| Firma R9 de un conjuntista | el operador | operador × rejilla |
+
+Resultado medido: las matrices pasan del 0 % al 19 % y 12 % de ejercicios de dificultad ≥ 9 y
+recuperan el rango 2–10 y 3–10; sus combinaciones distintas suben de 7-8 a 23-27; `setgrid` pasa de
+2 a 13 y su aceptación baja de 71,6 % a 67,2 %, entrando por fin en la banda sana.
+
+En el banco sembrado, `grid 3×3` tiene ahora **quince firmas distintas en quince ejercicios**.
+
+De paso, el test I34 —que compara imágenes— encontró un tercer caso de atributo invisible, hermano
+de los dos anteriores: **mezclar blanco con blanco es blanco a cualquier densidad**, así que con el
+tono en blanco los cinco niveles de relleno se pintan idénticos. Dos opciones que sólo diferían en
+el relleno eran iguales en pantalla. Corregido en `canonItem`, donde el interior de una figura pasa
+a depender de tres condiciones simétricas en vez de dos.
+
 ### Fase 9+ · Evolución
 
 | Fase | Contenido |

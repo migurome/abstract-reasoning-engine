@@ -22,7 +22,17 @@
  * ruidosamente ante una primitiva que no conoce, en vez de ignorarla en silencio.
  */
 
-const N = 64;
+/**
+ * Resolución de la rejilla. 128x128 y no 64: a 64, una celda mide 1,56 unidades y
+ * la tolerancia del trazo se comía el interior de las figuras pequeñas, de modo
+ * que una estrella rellena y otra hueca salían idénticas. No era un defecto del
+ * producto —a tamaño real el hueco ocupa un tercio de la figura y se ve— sino del
+ * instrumento, que es peor: un instrumento que no distingue acusa al producto.
+ */
+const N = 128;
+
+/** Media celda de muestreo: la holgura mínima honesta para el borde del trazo. */
+const HALF_CELL = 100 / (2 * N);
 
 interface Shape {
   kind: 'circle' | 'polygon' | 'segments';
@@ -221,7 +231,7 @@ function hitsFill(s: Shape, x: number, y: number): boolean {
 }
 
 function hitsStroke(s: Shape, x: number, y: number): boolean {
-  const tol = s.width / 2 + 0.8;
+  const tol = s.width / 2 + HALF_CELL;
   if (s.kind === 'circle') {
     return Math.abs(Math.hypot(x - (s.cx as number), y - (s.cy as number)) - (s.r as number)) <= tol;
   }
