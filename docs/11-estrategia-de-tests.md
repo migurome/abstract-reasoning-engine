@@ -158,6 +158,31 @@ I33 e I34 son la unión formal entre el mundo simbólico y el visual: **son los 
 que lo que el motor demuestra es lo que el usuario ve**. Sin ellos, todo el rigor del solver puede
 quedar invalidado por un renderer que dibuje dos cosas distintas igual.
 
+## 11.8 Invariantes de los operadores conjuntistas
+
+Lo que hay que demostrar de un operador ternario es distinto de lo que se demuestra de uno serial.
+Uno serial promete «dada la serie, éste es el siguiente valor»; uno conjuntista promete «dadas dos
+casillas, ésta es la tercera», y las trampas son otras.
+
+```
+I36  las cuatro relaciones cumplen las identidades de la teoría de conjuntos
+     |A∪B| = |A|+|B|−|A∩B| · A∩B ⊆ A,B · A△B = (A∖B)∪(B∖A) · A∖B ⊆ A
+I37  con SOLAPE PROPIO (A∩B, A∖B y B∖A no vacíos), las cuatro relaciones dan
+     resultados distintos dos a dos
+I38  sin solape propio (operandos disjuntos), unión y XOR son indistinguibles
+I39  en un tablero conjuntista todos los elementos tienen la misma apariencia
+```
+
+I37 e I38 son las dos caras de la misma moneda y juntas justifican la condición que el generador
+impone a cada fila (doc 03.4). I36 no es burocracia: si `combine` no es lo que su nombre dice, la
+explicación que el ejercicio le muestra al usuario es literalmente falsa, y eso es peor que un
+ejercicio mal generado.
+
+Se comprueban con `fast-check` sobre conjuntos arbitrarios de hasta nueve posiciones, más un test
+de extremo a extremo: el solver debe recuperar **la relación que construyó el tablero** sin ver el
+ADN. Si encontrara otra más barata que también lo explicara, el ítem sería ambiguo y el defecto
+estaría en el muestreador.
+
 ## 11.7 Cobertura objetivo
 
 | Módulo | Cobertura mínima | Tipo dominante |

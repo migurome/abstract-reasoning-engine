@@ -52,6 +52,7 @@ Con esto, las cuatro familias del MVP son la misma cosa vista de cuatro maneras:
 | `grid 2×2` | `row`, `col` | 2 carriles de 2 + 2 carriles de 2 |
 | `grid 3×3` | `row`, `col` | 3 carriles de 3 + 3 carriles de 3 |
 | `analogy` | `seq` | 2 carriles de 2 (`[A,B]` y `[C,?]`) |
+| `setgrid` | `row` | 3 carriles de 3, independientes entre sí |
 
 La propiedad clave se conserva y se refuerza: una regla debe explicar el carril **entero**, no
 sólo la transición que lleva a la incógnita. Es la formalización de la advertencia del manual
@@ -146,8 +147,9 @@ distractores, ni en el evaluador de calidad.
 | `grid 2×2` | 3+1 | Baja | **Alto** | 5 | **implementada** |
 | `grid 3×3` | 8+1 | Alta | Bajo-medio | 3 | **implementada** |
 | `analogy` | 3+1 | **Muy baja** | **Muy alto** | 6 | **implementada** |
-| `missing_middle` | 4+1 | Alta | Bajo | — | fase 7 |
-| `odd_one_out` | 5 | n/a (predicado) | **Muy alto** | — | fase 7 |
+| `setgrid` | 8+1 | Alta (2 ejemplos completos) | Medio | 4 | **implementada** |
+| `missing_middle` | 4+1 | Alta | Bajo | — | fase 8 |
+| `odd_one_out` | 5 | n/a (predicado) | **Muy alto** | — | fase 8 |
 
 La columna "evidencia" es el mejor predictor de problemas: **a menos transiciones observables,
 más estricta debe ser la puerta de unicidad**. `epsilon` es exactamente esa palanca, y la
@@ -161,9 +163,10 @@ niveles de dificultad:
 | Familia | Aceptación | Rechazo dominante | r objetivo/medida | Rango de dificultad |
 |---|---|---|---|---|
 | `series` | 34,6 % | `NO_PROGRAM_FOUND` | 0,79 | 1–10 |
-| `grid 2×2` | 51,0 % | `AMBIGUOUS` | 0,73 | 2–10 |
-| `grid 3×3` | 40,8 % | `DEGENERATE_BOARD` | 0,81 | 3–10 |
+| `grid 2×2` | 51,0 % | `AMBIGUOUS` | 0,70 | 2–10 |
+| `grid 3×3` | 40,8 % | `DEGENERATE_BOARD` | 0,78 | 3–10 |
 | `analogy` | 26,8 % | `AMBIGUOUS` | 0,87 | 2–10 |
+| `setgrid` | 71,6 % | `SINGLETON_KEY` | 0,83 | 6–9 |
 
 Tres lecturas que la tabla de riesgo predijo y los datos confirman:
 
@@ -178,6 +181,43 @@ Tres lecturas que la tabla de riesgo predijo y los datos confirman:
   que el mando pareciese funcionar mejor a costa de que el número dejase de ser comparable.
 - **`DEGENERATE_BOARD` domina en 3×3** porque nueve celdas dan muchas más ocasiones de repetir una
   casilla que seis.
+
+Y una observación sobre `setgrid` que conviene no maquillar: **su 71,6 % está por encima de la
+banda sana** que el propio doc 12 declara (20-70 %), y el criterio de ese documento es que una
+aceptación demasiado alta es tan mala señal como una demasiado baja. La explicación, que hay que
+comprobar y no suponer, es que en esta familia casi toda la validación se ha movido AL
+MUESTREADOR: la condición de solape propio, el resultado no vacío y `C ∉ {A, B}` se imponen al
+construir, así que lo que llega a las puertas ya viene filtrado. Es el mismo argumento por el que
+la banda se subió de 5-30 % a 20-70 % en su día. Queda como punto de vigilancia: si la revisión
+humana encuentra ítems conjuntistas defectuosos, el sospechoso número uno es que una puerta no
+esté mirando lo que debería en esta familia.
+
+### F6 · `setgrid` — matriz conjuntista 3×3
+
+Cada FILA es un trío independiente `(A, B, A ⊕ B)`. Tres filas: las dos primeras son ejemplos
+completos de la relación, la tercera lleva la incógnita.
+
+Es familia propia y no una variante de `grid` por tres razones, y la primera basta:
+
+1. **La construcción es otra.** `grid` deriva toda la matriz de una semilla aplicando reglas; aquí
+   las dos primeras celdas de cada fila son LIBRES y sólo la tercera se deriva. No es la misma
+   función con otros parámetros.
+2. **No hay eje de columnas.** Las filas son independientes por diseño. Si las columnas tuvieran
+   además su propia lógica, el ítem tendría dos sistemas compitiendo; el material real tampoco lo
+   hace.
+3. **La evidencia es mejor de lo que sugiere «una sola lógica».** Dos filas completas son dos
+   demostraciones independientes de la relación — mejor que las cinco transiciones de una serie
+   encadenada, donde un error de lectura se propaga.
+
+Todos los elementos son idénticos a propósito (mismo glifo, mismos atributos): lo único que la
+lógica manipula es la presencia. Un ítem conjuntista con figuras distintas invitaría a buscar
+reglas de atributo que no existen. Es invariante comprobada (I39).
+
+`setgrid` introdujo además la propiedad `independentLanes`, que cambia qué significa que dos
+celdas del tablero sean idénticas. En una serie o una matriz, dos celdas iguales son información
+perdida: la estructura no avanza. Aquí cada fila es una demostración aparte, y que una celda de la
+fila 1 coincida con otra de la fila 3 no resta nada. Lo que se sigue exigiendo siempre es que no
+se repitan celdas DENTRO de un carril ni que la clave aparezca ya en el tablero.
 
 ## 4.4 Cómo se añade una familia nueva
 

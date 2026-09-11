@@ -173,7 +173,9 @@ export default function StudioClient() {
             <div>
               <h3>ADN</h3>
               <ul className="clean mono" style={{ fontSize: 12 }}>
-                {r.value.program.bindings.map((b, i) => (
+                {r.value.program.ternary !== undefined ? (
+                  <li>{r.value.program.ternary.op} @{r.value.program.ternary.axis} (posiciones ocupadas)</li>
+                ) : r.value.program.bindings.map((b, i) => (
                   <li key={i}>{b.op}({String(b.channel)}) @{b.axis} {JSON.stringify(b.params)}</li>
                 ))}
               </ul>

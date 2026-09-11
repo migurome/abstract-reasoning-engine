@@ -30,6 +30,7 @@ import type { Params, RuleOperator } from '../rules/types.js';
 import type { Axis } from '../rules/types.js';
 import type { Family } from '../families/types.js';
 import { buildTracks, trackSeries } from './tracks.js';
+import { ternaryHolds, ternaryOperators, type TernaryOperator } from '../rules/ternary.js';
 
 export interface ChannelExplanation {
   readonly channel: ItemChannel | 'count';
@@ -64,6 +65,11 @@ export interface OptionExplanation {
   readonly activeCost: number;
   readonly channels: readonly ChannelExplanation[];
   readonly blockedBy?: ItemChannel | 'count';
+  /**
+   * Qué clase de hipótesis explica el tablero. Importa fuera del MDL: la
+   * correspondencia entre elementos sólo es un requisito de la lectura serial.
+   */
+  readonly mode: 'serial' | 'ternary';
 }
 
 /** Coste de selector cuando cada traza necesita su propia regla (doc 03.3). */
@@ -134,19 +140,62 @@ function seriesForAxis(
   return out;
 }
 
-/** Coste de explicar un canal sobre un eje: regla compartida o una por traza. */
+/** Observaciones no nulas de una serie. */
+function observed(s: readonly (number | null)[]): number {
+  let n = 0;
+  for (const v of s) if (v !== null) n += 1;
+  return n;
+}
+
+/**
+ * Coste de explicar un canal sobre un eje: regla compartida o una por traza.
+ *
+ * Dos casos que hay que tratar aparte, y los dos se descubrieron al añadir la
+ * familia conjuntista, donde los elementos aparecen y desaparecen:
+ *
+ * **(a) Constante global.** Si todos los valores observados del canal en todo el
+ * eje coinciden, la lectura es «este canal vale siempre lo mismo», coste 1. Hay
+ * que comprobarlo ANTES de mirar traza por traza, porque la fragmentación en
+ * trazas puede impedir ver lo evidente: `CONST.inferSeries` se niega —con razón— a
+ * inferir constancia de una sola observación, así que una traza que sólo aparece
+ * en una celda bloqueaba una lectura que es trivialmente cierta.
+ *
+ * **(b) Series sin evidencia.** Una traza con menos de dos observaciones no
+ * sostiene ninguna hipótesis, pero tampoco refuta ninguna. Tratar «ningún operador
+ * propone parámetros» como «el tablero es inexplicable» era un error de lógica:
+ * `holdsSeries` ya dice lo contrario (una sola observación es vacíamente
+ * consistente). Ahora no bloquean; se cobran como DATO, que es lo que son: su valor
+ * en la incógnita no lo predice nada, hay que enunciarlo, y enunciar un valor de un
+ * retículo de `size` cuesta log2(size) bits. Cobrarlas cero habría abierto un
+ * agujero peor: bastaría inventar un elemento por casilla para «explicar» cualquier
+ * tablero a coste 1.
+ */
 function costForAxis(
   seriesList: readonly (readonly (number | null)[])[], size: number,
 ): { cost: number; opId: string; params: Params; shared: boolean } | null {
   if (seriesList.length === 0) return null;
 
-  const shared = sharedExplanation(seriesList, size);
-  if (shared !== null) {
-    return { cost: shared.cost, opId: shared.op.id, params: shared.params, shared: true };
+  // (a) Constante global.
+  if (isFlat(seriesList)) return { cost: 1, opId: 'CONST', params: {}, shared: true };
+
+  // (b) Separar lo que es evidencia de lo que es dato suelto.
+  const evidential = seriesList.filter((s) => observed(s) >= 2);
+  const dataCost = (seriesList.length - evidential.length) * Math.log2(Math.max(2, size));
+
+  if (evidential.length === 0) {
+    return { cost: dataCost, opId: 'DATA', params: {}, shared: false };
   }
 
-  let sum = 0;
-  for (const s of seriesList) {
+  const shared = sharedExplanation(evidential, size);
+  if (shared !== null) {
+    return {
+      cost: shared.cost + dataCost, opId: shared.op.id, params: shared.params,
+      shared: true,
+    };
+  }
+
+  let sum = dataCost;
+  for (const s of evidential) {
     const exp = cheapestForSeries(s, size);
     if (exp === null) return null;
     sum += exp.cost + PER_TRACK_SELECTOR_COST;
@@ -154,14 +203,23 @@ function costForAxis(
   return { cost: sum, opId: 'MIXED', params: {}, shared: false };
 }
 
-/** ¿Es defendible este tablero completo? ¿A qué coste MDL? */
-export function explainBoard(cells: readonly Scene[], family: Family, layout: Layout): OptionExplanation {
+/**
+ * Lectura SERIAL: cada canal sigue una regla a lo largo de un eje.
+ *
+ * `skip` excluye canales que otra lectura ya explica. Lo usa la rama conjuntista:
+ * si una relación de conjuntos da cuenta de qué posiciones están ocupadas, volver
+ * a cobrar `slot` y `count` sería contar dos veces la misma información.
+ */
+function explainSerial(
+  cells: readonly Scene[], family: Family, layout: Layout,
+  skip: ReadonlySet<string> = new Set(),
+): OptionExplanation {
   const explanations: ChannelExplanation[] = [];
   let total = 0;
   let active = 0;
 
   // ── Canal de escena: número de elementos ──────────────────────────────────
-  {
+  if (!skip.has('count')) {
     let best: { cost: number; opId: string; params: Params; axis: Axis; flat: boolean } | null = null;
     for (const axis of family.axes) {
       const seriesList = family.lanes(axis).map((lane) => lane.map((i) => sceneCount(cells[i] as Scene)));
@@ -173,7 +231,7 @@ export function explainBoard(cells: readonly Scene[], family: Family, layout: La
       }
     }
     if (best === null) {
-      return { explainable: false, cost: Infinity, activeCost: Infinity, channels: [], blockedBy: 'count' };
+      return { explainable: false, cost: Infinity, activeCost: Infinity, channels: [], blockedBy: 'count', mode: 'serial' };
     }
     total += best.cost;
     if (!best.flat) active += best.cost;
@@ -185,6 +243,7 @@ export function explainBoard(cells: readonly Scene[], family: Family, layout: La
 
   // ── Canales de ítem ───────────────────────────────────────────────────────
   for (const ch of ITEM_CHANNELS) {
+    if (skip.has(ch)) continue;
     const size = channelSize(ch, layout);
 
     // Cada canal elige SU eje: el más barato que explique todos sus carriles.
@@ -205,7 +264,7 @@ export function explainBoard(cells: readonly Scene[], family: Family, layout: La
 
     if (!sawAnySeries) continue;               // el canal no aplica a estos glifos
     if (best === null) {
-      return { explainable: false, cost: Infinity, activeCost: Infinity, channels: [], blockedBy: ch };
+      return { explainable: false, cost: Infinity, activeCost: Infinity, channels: [], blockedBy: ch, mode: 'serial' };
     }
 
     total += best.cost;
@@ -216,7 +275,74 @@ export function explainBoard(cells: readonly Scene[], family: Family, layout: La
     });
   }
 
-  return { explainable: true, cost: total, activeCost: active, channels: explanations };
+  return { explainable: true, cost: total, activeCost: active, channels: explanations, mode: 'serial' };
+}
+
+/**
+ * Lectura CONJUNTISTA: las posiciones ocupadas de la tercera celda de cada carril
+ * son función de las dos primeras (doc 03.4).
+ *
+ * Se cobra el operador y se marcan `slot` y `count` como ya explicados; los demás
+ * canales se leen en serie como siempre, porque en un ítem conjuntista son
+ * constantes y deben seguir contando como constantes.
+ */
+function explainTernaryReading(
+  cells: readonly Scene[], family: Family, layout: Layout,
+): OptionExplanation | null {
+  let best: { op: TernaryOperator; axis: Axis } | null = null;
+
+  for (const axis of family.axes) {
+    const lanes = family.lanes(axis);
+    // La relación es posicional y ternaria: sobre carriles de otra longitud
+    // sencillamente no está definida.
+    if (lanes.length === 0 || lanes.some((l) => l.length !== 3)) continue;
+
+    for (const op of ternaryOperators()) {
+      const holds = lanes.every((l) => {
+        const a = cells[l[0] as number];
+        const b = cells[l[1] as number];
+        const c = cells[l[2] as number];
+        return a !== undefined && b !== undefined && c !== undefined && ternaryHolds(op, a, b, c);
+      });
+      if (holds && (best === null || op.cost < best.op.cost)) best = { op, axis };
+    }
+  }
+  if (best === null) return null;
+
+  const rest = explainSerial(cells, family, layout, new Set(['slot', 'count']));
+  if (!rest.explainable) return null;
+
+  const entry: ChannelExplanation = {
+    channel: 'slot', axis: best.axis, opId: best.op.id, params: {},
+    cost: best.op.cost, shared: true,
+  };
+  return {
+    explainable: true,
+    cost: rest.cost + best.op.cost,
+    // La relación conjuntista es siempre la parte activa: es justo lo que hay que
+    // descubrir. Nunca es «fondo».
+    activeCost: rest.activeCost + best.op.cost,
+    channels: [entry, ...rest.channels],
+    mode: 'ternary',
+  };
+}
+
+/**
+ * ¿Es defendible este tablero completo? ¿A qué coste MDL?
+ *
+ * `H` contiene ahora dos clases de hipótesis —seriales y conjuntistas— y el solver
+ * prueba las dos y se queda con la más barata. Eso no es una comodidad de
+ * implementación: es lo que hace que la comprobación de unicidad siga significando
+ * algo. Un tablero conjuntista que además admitiera una lectura serial barata sería
+ * ambiguo, y sólo se detecta si ambas lecturas compiten en la misma escala.
+ */
+export function explainBoard(cells: readonly Scene[], family: Family, layout: Layout): OptionExplanation {
+  const serial = explainSerial(cells, family, layout);
+  const ternary = explainTernaryReading(cells, family, layout);
+
+  if (ternary === null) return serial;
+  if (!serial.explainable) return ternary;
+  return ternary.cost < serial.cost ? ternary : serial;
 }
 
 export type Verdict = 'UNIQUE' | 'AMBIGUOUS' | 'UNSOLVABLE' | 'KEY_NOT_SIMPLEST';
@@ -248,19 +374,30 @@ export function solveBoard(
 ): SolveReport {
   const layout = (cells[0] as Scene).layout;
 
-  // Ambigüedad perceptual: ¿es única la correspondencia entre elementos?
-  let perceptuallyAmbiguous = false;
-  for (const axis of family.axes) {
-    for (const lane of family.lanes(axis)) {
-      const known = lane.filter((i) => i !== family.unknownIndex).map((i) => cells[i] as Scene);
-      if (known.length >= 2 && buildTracks(known).ambiguous) perceptuallyAmbiguous = true;
-    }
-  }
-
   const explanations = options.map((opt) => {
     const full = cells.map((c, i) => (i === family.unknownIndex ? opt : c));
     return explainBoard(full, family, layout);
   });
+
+  /**
+   * Ambigüedad perceptual: ¿es única la correspondencia entre elementos?
+   *
+   * Sólo se pregunta si la lectura de la clave es SERIAL. Una lectura conjuntista
+   * no sigue elementos: habla de qué posiciones están ocupadas, y los elementos son
+   * idénticos e intercambiables por construcción. Penalizar ahí la correspondencia
+   * es penalizar la ausencia de algo que la lógica no usa — y como en estos
+   * tableros los elementos aparecen y desaparecen, el emparejamiento casi nunca es
+   * único: era el rechazo dominante de la familia.
+   */
+  let perceptuallyAmbiguous = false;
+  if (explanations[keyIndex]?.mode !== 'ternary') {
+    for (const axis of family.axes) {
+      for (const lane of family.lanes(axis)) {
+        const known = lane.filter((i) => i !== family.unknownIndex).map((i) => cells[i] as Scene);
+        if (known.length >= 2 && buildTracks(known).ambiguous) perceptuallyAmbiguous = true;
+      }
+    }
+  }
   const costs = explanations.map((e) => e.cost);
 
   const finite = costs.filter((c) => Number.isFinite(c));

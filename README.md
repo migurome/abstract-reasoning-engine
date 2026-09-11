@@ -12,15 +12,16 @@ que la respuesta marcada es correcta y de que ninguna otra lo es.
 | Fase | Contenido | Estado |
 |---|---|---|
 | 0 | PRNG determinista, retículos, escena, canonicalización, correspondencia | ✅ |
-| 1 | Lenguaje de reglas: 7 operadores, más de 25 reglas concretas | ✅ |
+| 1 | Lenguaje de reglas: 7 operadores seriales + 4 conjuntistas | ✅ |
 | 2 | Generador, solver, 5 puertas de validación, distractores, calidad | ✅ |
 | 3 | Renderizador SVG | ✅ |
 | 4 | Aplicación web (Next.js): práctica, revisión, laboratorio | ✅ |
 | 5 | Persistencia (SQLite), intentos con contexto, Elo adaptativo | ✅ |
 | 6 | Familias `grid 2×2`, `grid 3×3` y `analogy`; carriles; canales biaxiales | ✅ |
-| 7+ | Operadores conjuntistas, MAP-Elites, IRT 2PL, ML | pendiente |
+| 7 | Operadores conjuntistas (`∪ ∩ △ ∖`) y familia `setgrid` | ✅ |
+| 8+ | MAP-Elites, IRT 2PL, correspondencia más allá del coste mínimo | pendiente |
 
-54 tests en verde: propiedades, gauntlet de generación y renderizado.
+61 tests en verde: propiedades, gauntlet de generación y renderizado.
 
 Calibración medida sobre 400 ejercicios por familia — `r` es la correlación entre la dificultad
 pedida y la estimada:
@@ -28,14 +29,22 @@ pedida y la estimada:
 | Familia | Aceptación | r | Rango de dificultad |
 |---|---|---|---|
 | `series` | 34,6 % | 0,79 | 1–10 |
-| `grid 2×2` | 51,0 % | 0,73 | 2–10 |
-| `grid 3×3` | 40,8 % | 0,81 | 3–10 |
+| `grid 2×2` | 51,0 % | 0,70 | 2–10 |
+| `grid 3×3` | 40,8 % | 0,78 | 3–10 |
 | `analogy` | 26,8 % | 0,87 | 2–10 |
+| `setgrid` | 71,6 % | 0,83 | 6–9 |
 
-Las matrices no llegan a la dificultad 1 y no pueden: una matriz sin regla de columna repite la
-primera columna en todas las filas, así que dos lógicas son su mínimo estructural. La escala es
-global a propósito —un 6 significa lo mismo en todas las familias— porque es lo que necesitan el
-Elo y la selección adaptativa.
+Ninguna familia cubre la escala entera, y no es un defecto de calibración sino de formato. Una
+matriz sin regla de columna repite la primera columna en todas las filas, así que dos lógicas son
+su mínimo estructural: no puede ser un ejercicio de dificultad 1. Un ítem conjuntista exige
+calcular una relación entre dos conjuntos, que tampoco es una tarea fácil por mucho que se
+simplifique. La escala se mantiene global a propósito —un 6 significa lo mismo en todas las
+familias— porque es lo que necesitan el Elo y la selección adaptativa, que eligen el siguiente
+ítem del banco entero.
+
+El 71,6 % de `setgrid` está por encima de la banda sana declarada (20-70 %) y queda como punto de
+vigilancia: en esa familia casi toda la validación se movió al muestreador, así que lo que llega a
+las puertas ya viene filtrado.
 
 ## Uso
 
@@ -68,7 +77,7 @@ apps/web            Next.js 15: /practice, /admin, /studio y rutas de API
 packages/persistence  node:sqlite, SQL explícito, sin ORM
 packages/engine     TypeScript puro, CERO dependencias, determinista
   core/     rng · lattices · scene · canonical · channels · matching
-  rules/    operadores (apply / infer / holds / step / perturb / cost / describe)
+  rules/    operadores seriales (apply/infer/holds/step/perturb/cost) y conjuntistas
   solve/    trazas sin identificadores · explicación por opción · unicidad MDL
   distract/ mutaciones del programa · selección con restricciones
   quality/  matriz de eliminación · anti-pistas · métricas · puntuaciones
@@ -96,6 +105,12 @@ es un carril de seis; una matriz 3×3 son tres carriles de tres por filas más t
 una analogía son dos carriles de dos. El solver, los distractores y el evaluador de calidad
 trabajan contra carriles y no saben qué es una matriz. `analogy` se implementó sin tocar ninguno
 de los tres.
+
+Con un límite que conviene decir: la abstracción cubre las reglas que se aplican **a lo largo** de
+un carril. Los operadores conjuntistas no son de ésos —relacionan las tres celdas de un carril
+entre sí— y por eso tienen interfaz propia, vía de construcción propia y rama propia en el solver,
+en lugar de fingir que encajan. `H` contiene ahora dos clases de hipótesis que compiten en la misma
+escala de MDL, que es lo que hace que la comprobación de unicidad siga significando algo.
 
 ## Documentación de diseño
 

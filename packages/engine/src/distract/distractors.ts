@@ -16,11 +16,13 @@ import { canonicalKey } from '../core/canonical.js';
 import { channelSize, getChannel, isItemChannel, sceneCount, setChannel, type ItemChannel } from '../core/channels.js';
 import { sceneDistance } from '../core/matching.js';
 import type { Rng } from '../core/rng.js';
-import type { Item, Scene } from '../core/scene.js';
+import { slotCount, type Item, type Scene } from '../core/scene.js';
 import { getOperator } from '../rules/registry.js';
 import { resolveSelector, type Binding, type ErrorLabel } from '../rules/types.js';
 import type { RuleProgram } from '../rules/types.js';
-import type { Family } from '../families/types.js';
+import { laneToUnknown, type Family } from '../families/types.js';
+import { sceneFromSlots } from '../families/defs/setgrid.js';
+import { getTernary, slotsOf, ternaryOperators } from '../rules/ternary.js';
 import { predecessorFor } from '../quality/elimination.js';
 
 export interface Candidate {
@@ -37,6 +39,11 @@ const PLAUSIBILITY: Record<ErrorLabel, number> = {
   RULE_OMITTED: 5, RULE_INVERTED: 5, PHASE_OFF_BY_ONE: 5, ACCEL_AS_LINEAR: 5,
   RULE_MAGNITUDE: 4, LAST_CELL_REPEATED: 4, WRONG_SELECTOR: 4, WRONG_AXIS: 4,
   CHANNEL_SWAPPED: 3, CELL_COPIED: 3, LOCAL_PERTURBATION: 1,
+  // Aplicar la relación conjuntista equivocada es EL error de estos ítems: quien
+  // ve dos celdas y una tercera con menos elementos prueba la intersección antes
+  // que el XOR. Invertir el orden de los operandos sólo engaña en la diferencia,
+  // que es la única no conmutativa, y por eso vale menos.
+  SET_WRONG_OP: 5, SET_OPERANDS_SWAPPED: 3,
 };
 
 /**
@@ -117,14 +124,110 @@ function applyProgramBlind(
 }
 
 /** Todos los candidatos a distractor derivados del programa. */
+/**
+ * Distractores de un ítem CONJUNTISTA (doc 07.2, mutaciones M12-M14).
+ *
+ * Las mutaciones seriales no sirven aquí: no hay parámetros que perturbar ni
+ * regla que omitir. Los errores reales de estos ítems son otros tres, y los tres
+ * salen de aplicar una lectura equivocada a los MISMOS dos operandos, que es lo
+ * que hace que el distractor sea indistinguible sin entender la relación:
+ *
+ *  M12 · **Operador equivocado.** El error dominante. Quien ve una tercera casilla
+ *        con menos elementos prueba la intersección antes que el XOR.
+ *  M13 · **Operandos invertidos.** Sólo produce algo distinto en la diferencia,
+ *        la única relación no conmutativa — y ahí engaña mucho.
+ *  M14 · **Copia de un operando.** «La tercera se parece a la primera» es la
+ *        lectura perezosa por excelencia.
+ *
+ * Se completa con una perturbación local (una posición de más o de menos sobre la
+ * clave), que es el error de conteo, no de lógica.
+ */
+function setCandidates(
+  cells: readonly Scene[], family: Family, program: RuleProgram, key: Scene, rng: Rng,
+  push: (scene: Scene | null, label: ErrorLabel, bindingIndex: number) => void,
+): void {
+  const t = program.ternary;
+  if (t === undefined) return;
+
+  const lane = laneToUnknown(family, t.axis);
+  if (lane === null || lane.length !== 3) return;
+  const a = cells[lane[0] as number];
+  const b = cells[lane[1] as number];
+  if (a === undefined || b === undefined) return;
+
+  const sa = slotsOf(a);
+  const sb = slotsOf(b);
+
+  // M12 · cada una de las otras relaciones sobre los mismos operandos.
+  for (const other of ternaryOperators()) {
+    if (other.id === t.op) continue;
+    const r = other.combine(sa, sb);
+    if (r.size === 0) continue;
+    push(sceneFromSlots(a, r, 'dx'), 'SET_WRONG_OP', -1);
+  }
+
+  // M13 · la relación correcta con los operandos al revés.
+  {
+    const r = getTernary(t.op).combine(sb, sa);
+    if (r.size > 0) push(sceneFromSlots(a, r, 'dy'), 'SET_OPERANDS_SWAPPED', -1);
+  }
+
+
+  // M14 · copiar un operando.
+  push(a, 'CELL_COPIED', -1);
+  push(b, 'CELL_COPIED', -1);
+
+  // M15 · la relación CORRECTA aplicada a la fila equivocada. Es el error de quien
+  // ha entendido la lógica y se ha despistado de línea, y produce un conjunto de
+  // tamaño parecido al de la clave, que es justo lo que hace falta aquí.
+  const op = getTernary(t.op);
+  for (const other of family.lanes(t.axis)) {
+    if (other[2] === family.unknownIndex) continue;
+    const oa = cells[other[0] as number];
+    const ob = cells[other[1] as number];
+    if (oa === undefined || ob === undefined) continue;
+    const r = op.combine(slotsOf(oa), slotsOf(ob));
+    if (r.size > 0) push(sceneFromSlots(a, r, 'dv'), 'WRONG_SELECTOR', -1);
+  }
+
+  // Perturbaciones locales. Las de INTERCAMBIO (una posición por otra) conservan el
+  // cardinal, y eso no es un detalle estético: si la clave es la única opción con
+  // cuatro elementos, se acierta CONTANDO. En un ítem conjuntista el cardinal es la
+  // pista superficial evidente —lo detectan a la vez «nº de elementos», «slots
+  // ocupados» y «tinta total»— y sin candidatos que lo conserven no existe ninguna
+  // selección que pase el test de singleton: era el 50 % de los rechazos.
+  const occupied = slotsOf(key);
+  const nSlots = slotCount(key.layout);
+  const freeSlots = Array.from({ length: nSlots }, (_, i) => i).filter((i) => !occupied.has(i));
+  const usedSlots = [...occupied];
+
+  for (const out of rng.shuffle(usedSlots)) {
+    for (const inn of rng.shuffle(freeSlots)) {
+      const swapped = new Set(occupied);
+      swapped.delete(out);
+      swapped.add(inn);
+      push(sceneFromSlots(key, swapped, `ds${out}-${inn}`), 'LOCAL_PERTURBATION', -1);
+    }
+  }
+
+  if (freeSlots.length > 0) {
+    const add = new Set(occupied);
+    add.add(rng.pick(freeSlots));
+    push(sceneFromSlots(key, add, 'dz'), 'LOCAL_PERTURBATION', -1);
+  }
+  if (occupied.size > 1) {
+    const drop = new Set(occupied);
+    drop.delete(rng.pick(usedSlots));
+    push(sceneFromSlots(key, drop, 'dw'), 'LOCAL_PERTURBATION', -1);
+  }
+}
+
 export function generateCandidates(
   cells: readonly Scene[], family: Family, program: RuleProgram, key: Scene, rng: Rng,
 ): readonly Candidate[] {
   // Base estructural: el predecesor de la incógnita en el primer eje disponible.
   const firstBinding = program.bindings[0];
   const basePred = firstBinding === undefined ? null : predecessorFor(cells, family, firstBinding);
-  if (basePred === null) return [];
-  const base = basePred.source;
 
   const keyKey = canonicalKey(key);
   const out: Candidate[] = [];
@@ -138,6 +241,14 @@ export function generateCandidates(
       distance: sceneDistance(key, scene),
     });
   };
+
+  if (program.ternary !== undefined) {
+    setCandidates(cells, family, program, key, rng, push);
+    return dedupe(out);
+  }
+
+  if (basePred === null) return [];
+  const base = basePred.source;
 
   // M1 · Omisión: aplicar todas las lógicas menos una.
   if (program.bindings.length > 1) {
@@ -184,7 +295,11 @@ export function generateCandidates(
     push({ ...key, items }, 'LOCAL_PERTURBATION', -1);
   }
 
-  // Deduplicar por clave canónica, conservando el más plausible.
+  return dedupe(out);
+}
+
+/** Deduplica por clave canónica, conservando el candidato más plausible. */
+function dedupe(out: readonly Candidate[]): readonly Candidate[] {
   const byKey = new Map<string, Candidate>();
   for (const c of out) {
     const k = canonicalKey(c.scene);

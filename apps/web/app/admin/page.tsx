@@ -23,6 +23,7 @@ type StoredDerivation = {
   whyNot: { option: number; label: string | null; text: string }[];
 };
 type Binding = { op: string; channel: string; axis: string; params: Record<string, unknown> };
+type Ternary = { op: string; axis: string };
 
 function paramText(p: Record<string, unknown>): string {
   const bits: string[] = [];
@@ -51,7 +52,11 @@ export default function AdminPage() {
         const options = x.options as StoredOption[];
         const rows = x.visualRows as number[][];
         const der = x.derivation as StoredDerivation;
-        const bindings = (x.program as { bindings: Binding[] }).bindings;
+        const prog = x.program as { bindings: Binding[]; ternary?: Ternary };
+        // Un programa conjuntista tiene los bindings vacíos y su lógica en `ternary`.
+        const dna: { text: string }[] = prog.ternary !== undefined
+          ? [{ text: `${prog.ternary.op} @${prog.ternary.axis} (posiciones ocupadas)` }]
+          : prog.bindings.map((b) => ({ text: `${b.op}(${b.channel}) @${b.axis} ${paramText(b.params)}` }));
         const stats = itemStats(d, x.id, options.length);
         const revs = reviewsFor(d, x.id);
 
@@ -105,9 +110,7 @@ export default function AdminPage() {
               <div>
                 <h3>ADN</h3>
                 <ul className="clean mono" style={{ fontSize: 12 }}>
-                  {bindings.map((b, i) => (
-                    <li key={i}>{b.op}({b.channel}) @{b.axis} {paramText(b.params)}</li>
-                  ))}
+                  {dna.map((d, i) => (<li key={i}>{d.text}</li>))}
                 </ul>
 
                 <h3>Derivación</h3>

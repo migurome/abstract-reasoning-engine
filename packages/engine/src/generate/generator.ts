@@ -16,6 +16,7 @@ import { fail, ok, type RejectReason, type Result } from '../core/result.js';
 import type { Scene } from '../core/scene.js';
 import { programCost, programExplainsAll } from '../rules/apply.js';
 import { getOperator } from '../rules/registry.js';
+import { getTernary, ternaryHolds } from '../rules/ternary.js';
 import type { ErrorLabel, RuleProgram } from '../rules/types.js';
 import { getFamily } from '../families/registry.js';
 import type { Family, FamilyId } from '../families/types.js';
@@ -25,9 +26,9 @@ import { buildElimination } from '../quality/elimination.js';
 import { checkAnticues } from '../quality/anticue.js';
 import { evaluate, type QualityReport } from '../quality/score.js';
 import { duplicateOptions, solveBoard, type SolveReport } from '../solve/solver.js';
-import { sampleProgram } from './sampler.js';
+import { sampleProgram, sampleSetProgram } from './sampler.js';
 
-export const ENGINE_VERSION = '0.2.0';
+export const ENGINE_VERSION = '0.3.0';
 
 export interface GenConfig {
   readonly family: FamilyId;
@@ -88,6 +89,8 @@ const ERROR_TEXT: Record<ErrorLabel, string> = {
   ACCEL_AS_LINEAR: 'Trata como constante un cambio que se acelera en cada paso.',
   CELL_COPIED: 'Reproduce otra casilla del tablero.',
   LOCAL_PERTURBATION: 'Altera un detalle de la figura correcta.',
+  SET_WRONG_OP: 'Combina las dos primeras casillas con la operación equivocada.',
+  SET_OPERANDS_SWAPPED: 'Aplica la operación correcta pero cambiando el orden de las dos casillas.',
 };
 
 export function generate(seed: string, config: GenConfig = DEFAULT_CONFIG): Result<Exercise> {
@@ -98,9 +101,14 @@ export function generate(seed: string, config: GenConfig = DEFAULT_CONFIG): Resu
   const rngShuffle = rng.derive('shuffle');
 
   // ── Programa y escena semilla ─────────────────────────────────────────────
-  const sampled = sampleProgram(rngProgram, {
+  // La familia decide la VÍA de muestreo. Un programa conjuntista no tiene semilla
+  // que propagar: sus celdas libres son datos, no consecuencia (doc 03.4).
+  const sampleCfg = {
     family, targetDifficulty: config.targetDifficulty, maxItems: config.maxItems,
-  });
+  };
+  const sampled = family.id === 'setgrid'
+    ? sampleSetProgram(rngProgram, sampleCfg)
+    : sampleProgram(rngProgram, sampleCfg);
   if (sampled === null) return fail('NO_PROGRAM_FOUND');
   const program = sampled.program;
 
@@ -111,13 +119,41 @@ export function generate(seed: string, config: GenConfig = DEFAULT_CONFIG): Resu
   const key = board[family.unknownIndex] as Scene;
 
   // Rechazo temprano: si dos casillas visibles son idénticas, el tablero no evoluciona.
+  // En familias de carriles independientes la repetición se comprueba sólo DENTRO
+  // de cada carril: entre carriles no pierde información (ver `independentLanes`).
   const visible = board.filter((_, i) => i !== family.unknownIndex);
   const visibleKeys = visible.map(canonicalKey);
-  if (new Set(visibleKeys).size < visible.length) return fail('DEGENERATE_BOARD');
-  if (visibleKeys.includes(canonicalKey(key))) return fail('DEGENERATE_BOARD');
+  const keyKey = canonicalKey(key);
+
+  if (family.independentLanes === true) {
+    for (const axis of family.axes) {
+      for (const lane of family.lanes(axis)) {
+        const ks = lane.map((i) => canonicalKey(board[i] as Scene));
+        if (new Set(ks).size < ks.length) return fail('DEGENERATE_BOARD', 'celdas repetidas en un carril');
+      }
+    }
+  } else if (new Set(visibleKeys).size < visible.length) {
+    return fail('DEGENERATE_BOARD');
+  }
+
+  // Esto se exige siempre: si la clave ya está a la vista, «cópiala» resuelve el ítem.
+  if (visibleKeys.includes(keyKey)) return fail('DEGENERATE_BOARD', 'la clave ya aparece en el tablero');
 
   // ── G1 · El programa explica TODAS las transiciones de TODOS los carriles ──
-  if (!programExplainsAll(program, board, (axis) => family.lanes(axis))) {
+  // Para un programa conjuntista, G1 es la relación cumplida en TODOS los carriles,
+  // no sólo en el de la incógnita: es lo que convierte las dos primeras filas en
+  // demostraciones y no en decorado.
+  if (program.ternary !== undefined) {
+    const t = program.ternary;
+    const op = getTernary(t.op);
+    const allHold = family.lanes(t.axis).every((lane) => {
+      if (lane.length !== 3) return false;
+      const [i0, i1, i2] = lane as [number, number, number];
+      const a = board[i0], b = board[i1], c = board[i2];
+      return a !== undefined && b !== undefined && c !== undefined && ternaryHolds(op, a, b, c);
+    });
+    if (!allHold) return fail('RULE_DOES_NOT_EXPLAIN');
+  } else if (!programExplainsAll(program, board, (axis) => family.lanes(axis))) {
     return fail('RULE_DOES_NOT_EXPLAIN');
   }
 
@@ -173,10 +209,15 @@ export function generate(seed: string, config: GenConfig = DEFAULT_CONFIG): Resu
   if (quality.ambiguity > AMBIGUITY_THRESHOLD[config.strictness]) return fail('AMBIGUOUS');
 
   // ── Derivación: subproducto de la validación, no un texto inventado ───────
-  const reasons = program.bindings.map((b, j) => ({
-    text: getOperator(b.op).describe(b.params, b.channel, b.selector),
-    eliminates: elimination.rows.flatMap((row, i) => (row[j] === true ? [i] : [])),
-  }));
+  const reasons = program.ternary !== undefined
+    ? [{
+        text: `En cada fila, ${getTernary(program.ternary.op).text}.`,
+        eliminates: elimination.rows.flatMap((row, i) => (row[0] === true ? [i] : [])),
+      }]
+    : program.bindings.map((b, j) => ({
+        text: getOperator(b.op).describe(b.params, b.channel, b.selector),
+        eliminates: elimination.rows.flatMap((row, i) => (row[j] === true ? [i] : [])),
+      }));
 
   const bindingText = (idx: number): string => {
     const b = program.bindings[idx];

@@ -19,7 +19,7 @@ import { it } from 'vitest';
 import { DEFAULT_CONFIG, generateBatch } from '../packages/engine/src/generate/generator.js';
 import type { FamilyId } from '../packages/engine/src/families/types.js';
 
-const FAMILIES: FamilyId[] = ['series', 'grid2x2', 'grid3x3', 'analogy'];
+const FAMILIES: FamilyId[] = ['series', 'grid2x2', 'grid3x3', 'analogy', 'setgrid'];
 const TARGETS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 const PER_TARGET = 40;
 
@@ -60,7 +60,9 @@ it('mide el control de la dificultad por familia', () => {
       const d = exercises.map((e) => e.quality.difficulty);
       const m = mean(d);
       const sd = Math.sqrt(mean(d.map((v) => (v - m) ** 2)));
-      const rules = mean(exercises.map((e) => e.program.bindings.length));
+      // Un programa conjuntista tiene su única lógica en `ternary`, no en `bindings`.
+      const rules = mean(exercises.map((e) =>
+        e.program.ternary === undefined ? e.program.bindings.length : 1));
       const mdl = mean(exercises.map((e) => e.solve.mdlMin));
       const act = mean(exercises.map((e) => e.solve.mdlActiveMin));
       const hist = Array.from({ length: 10 }, (_, i) => d.filter((v) => v === i + 1).length)

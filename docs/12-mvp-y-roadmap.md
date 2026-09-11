@@ -78,26 +78,50 @@ Lo que **no** entró, y por qué: los operadores conjuntistas (`SET_OP`). Son te
 posicionales —las dos primeras casillas libres, la tercera derivada— y eso no es una regla
 distinta sino una vía de construcción y de validación distintas. Forzarlos dentro de
 `inferSeries`/`holdsSeries` habría producido un operador que miente sobre su propia semántica
-(doc 03.4). Pasa a la fase 7 con interfaz propia. `COMBINE` queda en el mismo saco por el mismo
-motivo.
+(doc 03.4). Pasan a la fase 7 con interfaz propia.
 
-### Fase 7+ · Evolución
+### Fase 7 · Operadores conjuntistas · **hecha**
+
+- Interfaz `TernaryOperator` aparte de `RuleOperator`, con los cuatro operadores
+  `SET_UNION`, `SET_INTERSECT`, `SET_XOR` y `SET_DIFF`.
+- Familia `setgrid`: matriz 3×3 donde cada fila es un trío `(A, B, A ⊕ B)`.
+- Rama conjuntista en el solver: `H` contiene ahora dos clases de hipótesis que compiten en la
+  misma escala de MDL.
+- Distractores propios (M12-M15): operador equivocado, operandos invertidos, copia de un operando,
+  relación aplicada a la fila equivocada, y perturbaciones que **conservan el cardinal**.
+- Condición de **solape propio** en el muestreador, que es lo que garantiza que la evidencia
+  identifique cuál de las cuatro relaciones es la del ítem.
+- Propiedad `independentLanes` en `Family`.
+- **Entregable**: cinco familias, 61 tests en verde, `setgrid` con r = 0,83 en su banda 6-9.
+
+Tres defectos que esta familia destapó en código que llevaba desde la fase 2, todos corregidos y
+todos documentados donde corresponde:
+
+| Defecto | Dónde | Efecto |
+|---|---|---|
+| «Ningún operador infiere» se leía como «el tablero es inexplicable» | `costForAxis` (doc 06.2) | Un elemento visto una sola vez volvía irresoluble el tablero entero, clave incluida |
+| Una traza sin evidencia se «explicaba» a coste 1 | `costForAxis` (doc 06.2) | Bastaría inventar un elemento por casilla para justificar cualquier tablero |
+| `effectiveRules` y `hasExpensiveRule` leían `program.bindings` | `quality/score.ts` (doc 08.4) | Números plausibles y sistemáticamente bajos, sin error visible |
+
+Ninguno se habría encontrado leyendo el código: los tres aparecieron midiendo por familia.
+
+### Fase 8+ · Evolución
 
 | Fase | Contenido |
 |---|---|
-| 7 | Operadores ternarios (`SET_OP`, `COMBINE`) con interfaz y validación propias; correspondencia de elementos más allá del coste mínimo (doc 06.3) |
-| 8 | MAP-Elites sustituyendo al muestreo con rechazo; archivo de ítems por descriptores |
-| 9 | IRT 2PL en lote (Python); selección adaptativa por información de Fisher |
-| 10 | GBM de arranque en frío; logit de elección de distractor; diagnóstico por tipo de error |
-| 11 | `missing_middle`, `odd_one_out`, `MARKER_OP`; ítems de dificultad extrema |
+| 8 | Correspondencia de elementos más allá del coste mínimo (doc 06.3); operador `COMBINE` |
+| 9 | MAP-Elites sustituyendo al muestreo con rechazo; archivo de ítems por descriptores |
+| 10 | IRT 2PL en lote (Python); selección adaptativa por información de Fisher |
+| 11 | GBM de arranque en frío; logit de elección de distractor; diagnóstico por tipo de error |
+| 12 | `missing_middle`, `odd_one_out`, `MARKER_OP`; ítems de dificultad extrema |
 
 ## 12.3 Alcance exacto del MVP (checklist del enunciado)
 
 | Requisito | Estado en el MVP |
 |---|---|
 | Representación de figuras | Completa, con retículos y layouts |
-| ≥ 10 reglas | 7 operadores × 8 canales × 2 semánticas de borde: **más de 25** instanciaciones muestreables |
-| ≥ 3 familias | `series`, `grid 2×2`, `grid 3×3`, `analogy` → **4** |
+| ≥ 10 reglas | 7 operadores seriales × 8 canales × 2 semánticas de borde, más 4 conjuntistas: **más de 30** instanciaciones muestreables |
+| ≥ 3 familias | `series`, `grid 2×2`, `grid 3×3`, `analogy`, `setgrid` → **5** |
 | Generación procedural | Sí, reproducible por seed |
 | Solucionador | Sí, con las cinco puertas |
 | Distractores | Sí, 11 tipos de mutación etiquetados |
@@ -115,6 +139,9 @@ motivo.
 - Cualquier modelo entrenado (no hay datos todavía; entrenar sería ficción).
 - Familias `missing_middle` y `odd_one_out` (alto riesgo de ambigüedad; requieren el validador ya
   maduro).
+- El operador `COMBINE` (`c = a ± b` sobre un canal numérico): es ternario como los conjuntistas,
+  pero sobre atributos en vez de sobre presencia. La interfaz `TernaryOperator` ya sirve; lo que
+  falta es decidir qué significa «sumar tamaños» sin que el resultado desborde el retículo.
 - Exportación a PDF, temporizadores de examen, ranking.
 
 ## 12.5 Indicadores de éxito del MVP

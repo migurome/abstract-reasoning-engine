@@ -24,7 +24,8 @@
 
 import { channelSize, getChannel, isItemChannel, sceneCount, type ItemChannel } from '../core/channels.js';
 import { getOperator } from '../rules/registry.js';
-import type { Binding, RuleProgram } from '../rules/types.js';
+import type { Binding, RuleProgram, TernaryBinding } from '../rules/types.js';
+import { getTernary, setsEqual, slotsOf } from '../rules/ternary.js';
 import { resolveSelector } from '../rules/types.js';
 import type { Item, Scene } from '../core/scene.js';
 import type { Family } from '../families/types.js';
@@ -102,9 +103,39 @@ export interface EliminationMatrix {
   readonly decorativeBindings: readonly number[];
 }
 
+/**
+ * ¿Satisface la opción la relación conjuntista?
+ *
+ * Se comprueba sobre el carril que lleva a la incógnita: las dos primeras celdas
+ * son visibles y la opción ocupa la tercera.
+ */
+export function satisfiesTernary(
+  cells: readonly Scene[], family: Family, option: Scene, t: TernaryBinding,
+): boolean {
+  const lane = laneToUnknown(family, t.axis);
+  if (lane === null || lane.length !== 3) return false;
+  const a = cells[lane[0] as number];
+  const b = cells[lane[1] as number];
+  if (a === undefined || b === undefined) return false;
+  return setsEqual(getTernary(t.op).combine(slotsOf(a), slotsOf(b)), slotsOf(option));
+}
+
 export function buildElimination(
   cells: readonly Scene[], family: Family, options: readonly Scene[], program: RuleProgram,
 ): EliminationMatrix {
+  // Un programa conjuntista tiene UNA lógica, y la columna de la matriz es ella.
+  // El requisito de no-decoración sigue aplicándose igual: si no descarta a nadie,
+  // el ítem se resuelve sin entenderla.
+  if (program.ternary !== undefined) {
+    const t = program.ternary;
+    const trows = options.map((o) => [!satisfiesTernary(cells, family, o, t)]);
+    return {
+      rows: trows,
+      fullySatisfying: trows.flatMap((r, i) => (r[0] === false ? [i] : [])),
+      decorativeBindings: trows.every((r) => r[0] !== true) ? [0] : [],
+    };
+  }
+
   const rows = options.map((o) => program.bindings.map((b) => !satisfiesBinding(cells, family, o, b)));
 
   const fullySatisfying = rows.flatMap((r, i) => (r.every((x) => !x) ? [i] : []));

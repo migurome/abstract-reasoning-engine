@@ -186,10 +186,33 @@ export function pickForAbility(
   return (rows as Record<string, unknown>[]).map(rowToExercise);
 }
 
+/**
+ * Cola de revisión: lo más sospechoso primero, pero SIN dejar familias fuera.
+ *
+ * La ordenación global por calidad ascendente parecía obviamente correcta —el
+ * revisor es el recurso caro y hay que gastarlo en lo peor— hasta que se midió la
+ * calidad por familia. Los ítems conjuntistas puntúan 95 casi sin varianza, así que
+ * con veinte huecos y cinco familias un ordenamiento global los deja **siempre**
+ * fuera: la familia entera no se revisaría nunca.
+ *
+ * Que una familia puntúe alto no es prueba de que esté bien; es, como mucho, prueba
+ * de que las penalizaciones que se le aplican no la discriminan. Esa es justamente
+ * la hipótesis que un revisor humano tiene que poder falsar.
+ *
+ * Así que se reparte por familias con `ROW_NUMBER` y dentro de cada una se ordena
+ * por calidad ascendente: el resultado sigue siendo «lo más sospechoso primero»,
+ * pero de cada cosa.
+ */
 export function listForReview(d: DatabaseSync, limit = 50): StoredExercise[] {
   const rows = d.prepare(`
-    SELECT * FROM exercises
-    ORDER BY quality_score ASC, ambiguity_score DESC
+    WITH ranked AS (
+      SELECT *, ROW_NUMBER() OVER (
+        PARTITION BY family_id ORDER BY quality_score ASC, ambiguity_score DESC
+      ) AS rk
+      FROM exercises
+    )
+    SELECT * FROM ranked
+    ORDER BY rk ASC, quality_score ASC, ambiguity_score DESC
     LIMIT ?`).all(limit);
   return (rows as Record<string, unknown>[]).map(rowToExercise);
 }

@@ -171,6 +171,55 @@ del generador que describe el doc 03 (canales biaxiales), la correlación en mat
 Vale la pena señalar lo que este episodio dice del método: el defecto no se encontró leyendo
 código, sino midiendo. Un número que sale 0,0 en las diez condiciones no es ruido.
 
+### Dos clases de hipótesis en `H`
+
+Desde la fase 7, `H` contiene hipótesis **seriales** (un canal sigue una regla a lo largo de un
+eje) y **conjuntistas** (las posiciones ocupadas de la tercera celda son función de las dos
+primeras). El solver prueba las dos y se queda con la más barata.
+
+No es una comodidad de implementación: es lo que hace que la comprobación de unicidad siga
+significando algo. Un tablero conjuntista que además admitiera una lectura serial barata sería
+ambiguo, y eso sólo se detecta si ambas lecturas compiten **en la misma escala de MDL**. En la
+práctica las lecturas seriales de un tablero conjuntista salen por encima de 110, muy fuera de
+cualquier margen — pero eso es un resultado medido, no un supuesto de diseño.
+
+### Dos agujeros en la contabilidad MDL que descubrió la familia conjuntista
+
+Los dos estaban en `costForAxis` y llevaban ahí desde la fase 2. Ninguna de las cuatro familias
+anteriores los activaba, porque en todas ellas los elementos persisten de celda en celda. En
+cuanto aparecen y desaparecen, los dos saltan a la vez.
+
+**(a) La constante global era invisible.** `CONST.inferSeries` se niega —con razón— a inferir
+constancia de una sola observación: de un punto no se deduce una recta. Pero `costForAxis`
+interpretaba «ningún operador propone parámetros» como «el tablero es inexplicable», y eso es un
+error de lógica distinto: una traza vista una sola vez no sostiene ninguna hipótesis, pero tampoco
+refuta ninguna. El propio `holdsSeries` ya lo decía (`vs.length < 2` es vacíamente consistente).
+Bastaba con que un elemento apareciera en una sola celda para que el tablero entero se declarase
+irresoluble — **incluida la clave**. Ahora se comprueba primero si todos los valores observados
+del canal coinciden, que es la lectura obviamente más simple, antes de mirar traza por traza.
+
+**(b) Explicar sin explicar nada salía gratis.** Una vez arreglado (a), aparecía el riesgo
+contrario: una traza de una sola observación podía «explicarse» con un `CONST` de coste 1, de
+modo que bastaría inventar un elemento por casilla para justificar cualquier tablero a precio de
+saldo. La corrección es cobrarlas como lo que son: **dato, no regla**. Su valor en la incógnita no
+lo predice nada, hay que enunciarlo, y enunciar un valor de un retículo de tamaño `n` cuesta
+`log₂(n)` bits.
+
+Las dos correcciones juntas no movieron ni un punto la aceptación de las cuatro familias
+anteriores —lo que confirma el diagnóstico— y son las que hacen que las lecturas seriales
+espurias de un tablero conjuntista cuesten 115 en vez de 12.
+
+### La correspondencia entre elementos sólo es un requisito de la lectura serial
+
+El penalizador `perceptuallyAmbiguous` existe porque una lectura serial necesita saber qué
+elemento es cuál. Una lectura conjuntista no sigue elementos: habla de qué posiciones están
+ocupadas, y los elementos son idénticos e intercambiables por construcción.
+
+Aplicarlo a un tablero conjuntista era penalizar la ausencia de algo que la lógica no usa. Y como
+en estos tableros los elementos aparecen y desaparecen, el emparejamiento de coste mínimo casi
+nunca es único: era el rechazo dominante de la familia. Corregido, la aceptación pasó del 3 % al
+60 %. Ahora la pregunta sólo se hace si la lectura de la clave es serial.
+
 ## 6.3 Presupuesto de búsqueda por familia
 
 A menor evidencia, más estricta la puerta (doc 04):
@@ -181,7 +230,8 @@ A menor evidencia, más estricta la puerta (doc 04):
 | `grid 3×3` | 3+3 carriles de 3 | 3 | sí |
 | `grid 2×2` | 2+2 carriles de 2 | **5** | sí |
 | `analogy` | 2 carriles de 2 | **6** | sí |
-| `odd_one_out` | n/a (predicado) | — | fase 7 |
+| `setgrid` | 3 carriles de 3 (2 completos) | 4 | sí |
+| `odd_one_out` | n/a (predicado) | — | fase 8 |
 
 `MAX_NODES` desapareció del diseño y conviene decir por qué: la estrategia de *explicar y
 contrastar* (§6.1) no enumera hipótesis, así que no hay árbol de búsqueda que acotar. El coste es
@@ -210,7 +260,7 @@ La solución no es un parche. Cuando los elementos son indistinguibles, cualquie
 perceptualmente válida y el lector adopta la que revela un patrón; el solver debería explorar
 asignaciones alternativas, no sólo la de coste mínimo. Eso amplía `H`, lo que puede convertir
 ítems hoy únicos en ambiguos: es un experimento con medición, no un cambio de una línea. Queda
-para la fase 7. Mientras tanto, el rechazo `UNSOLVABLE` lleva en su detalle el canal que bloqueó
+para la fase 8. Mientras tanto, el rechazo `UNSOLVABLE` lleva en su detalle el canal que bloqueó
 la lectura, para que el histograma distinga este caso de un hueco real del catálogo.
 
 ## 6.4 Explicación estructurada

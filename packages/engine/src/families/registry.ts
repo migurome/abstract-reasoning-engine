@@ -9,12 +9,14 @@ import type { Family, FamilyId } from './types.js';
 import { makeSeries } from './defs/series.js';
 import { makeGrid } from './defs/grid.js';
 import { makeAnalogy } from './defs/analogy.js';
+import { makeSetGrid } from './defs/setgrid.js';
 
 const ALL: readonly Family[] = [
   makeSeries(5),
   makeGrid(2, 2),
   makeGrid(3, 3),
   makeAnalogy(),
+  makeSetGrid(),
 ];
 
 const BY_ID = new Map<FamilyId, Family>(ALL.map((f) => [f.id, f]));
@@ -29,4 +31,4 @@ export function allFamilies(): readonly Family[] {
   return ALL;
 }
 
-export { makeSeries, makeGrid, makeAnalogy };
+export { makeSeries, makeGrid, makeAnalogy, makeSetGrid };

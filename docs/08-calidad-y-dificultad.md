@@ -94,9 +94,10 @@ niveles 5–10 a cubrir de 1 a 10.
 | Familia | r | Rango alcanzado | Objetivo 1 | 5 | 10 |
 |---|---|---|---|---|---|
 | `series` | 0,79 | 1–10 | 1,4 | 4,5 | 8,8 |
-| `grid 2×2` | 0,73 | 2–10 | 3,3 | 3,6 | 6,4 |
-| `grid 3×3` | 0,81 | 3–10 | 3,4 | 3,5 | 6,6 |
+| `grid 2×2` | 0,70 | 2–10 | 3,3 | 3,6 | 6,4 |
+| `grid 3×3` | 0,78 | 3–10 | 3,4 | 3,5 | 6,6 |
 | `analogy` | 0,87 | 2–10 | 2,3 | 5,3 | 8,3 |
+| `setgrid` | 0,83 | 6–9 | 6,0 | 7,2 | 8,7 |
 
 Dos observaciones que la tabla hace visibles y conviene no maquillar:
 
@@ -109,10 +110,31 @@ Dos observaciones que la tabla hace visibles y conviene no maquillar:
   entre familias — y es justo la comparabilidad lo que necesitan el Elo y la selección adaptativa,
   que eligen el siguiente ítem del banco entero sin mirar de qué familia viene.
 
-El tramo alto de las matrices queda por debajo del objetivo: con el catálogo actual, seis
-operadores y dos canales biaxiales, una matriz no llega al 10 de forma fiable. Se corrige
-ampliando el catálogo —los conjuntistas son el hueco evidente (doc 03.4)—, no retocando la
-fórmula, que es lo que haría un ajuste cosmético.
+- **`setgrid` ocupa 6-9 y no baja.** No es un defecto de calibración: un ítem conjuntista exige
+  calcular una relación entre dos conjuntos, y eso no es una tarea de dificultad 2 por mucho que
+  se simplifique. Su mando funciona (r = 0,83) dentro de la banda que la familia puede servir. Es
+  también el caso donde el *a priori* tiene menos que decir y el Elo empírico más: la diferencia
+  real entre una unión sobre seis posiciones y una diferencia sobre nueve es una pregunta sobre
+  personas, no sobre estructura.
+
+El tramo alto de las matrices queda por debajo del objetivo: con el catálogo actual y dos canales
+biaxiales, una matriz `grid` no llega al 10 de forma fiable. Se corrige ampliando el catálogo, no
+retocando la fórmula, que es lo que haría un ajuste cosmético.
+
+### Dos términos que leían cero en silencio
+
+Al añadir los programas conjuntistas, dos términos de la fórmula se quedaron a cero sin avisar,
+porque los dos preguntaban por `program.bindings` y un programa conjuntista tiene esa lista vacía:
+su única lógica vive en `ternary`.
+
+- `effectiveRules` valía **0** en ítems que tienen exactamente una lógica.
+- `hasExpensiveRule` valía **false** aunque un XOR (coste 6) o una diferencia (coste 7) están
+  entre los operadores más caros del catálogo, que es justo lo que ese término existe para captar.
+
+Corregidos, la banda de `setgrid` pasó de 5,0-6,3 a 6,0-8,7. Merece la pena señalar la forma del
+error: no producía un fallo ni un número absurdo, sino números plausibles y sistemáticamente bajos.
+Es la peor manera de equivocarse en una fórmula, y la única defensa razonable es medir por familia
+en lugar de mirar sólo el agregado.
 
 ### Fase B · Elo online (desde el primer usuario)
 

@@ -159,10 +159,11 @@ coste(seedScene): 0.5 · nº_items + 0.25 · nº_glifos_distintos
 | O15 | `NEST` | unaria | 3 | Un elemento pasa a estar contenido en otro |
 | O16 | `MARKER_OP` | unaria | 6 | Un glifo-marcador actúa como **instrucción** sobre el resto |
 
-### Estado real de implementación (v0.2.0)
+### Estado real de implementación (v0.3.0)
 
 Implementados y en producción: `CONST`, `ALTERNATE`, `CYCLE`, `PROGRESSION`, `ACCEL_PROG`,
-`COUNT_DELTA` y `DISTRIBUTE`. Los canales `slot` y `rot` cubren además el papel de `SLOT_SHIFT` y
+`COUNT_DELTA` y `DISTRIBUTE`, más los cuatro conjuntistas `SET_UNION`, `SET_INTERSECT`,
+`SET_XOR` y `SET_DIFF`. Los canales `slot` y `rot` cubren además el papel de `SLOT_SHIFT` y
 `ROTATE`, que en esta arquitectura no son operadores distintos sino `PROGRESSION` sobre un canal
 cíclico: factorizar operador × canal elimina esa duplicación del catálogo.
 
@@ -173,15 +174,62 @@ La lectura honesta es la segunda, así que el generador emite `DISTRIBUTE` en ve
 `longitud_carril <= |valores|`. Su coste `max(4, k+1)` es mayor que el de `CYCLE` porque la
 afirmación «cada valor exactamente una vez» es más fuerte que «se repiten en este orden».
 
-**No implementados**: los conjuntistas (`SET_OP` en sus variantes unión, intersección, XOR y
-diferencia). No es una omisión por falta de tiempo sino por una incompatibilidad estructural que
-conviene dejar escrita: todos los operadores actuales se aplican **a lo largo de un carril**
-(`celda[i+1] = op(celda[i])`), mientras que un conjuntista es **ternario y posicional**: las dos
-primeras casillas son libres y la tercera se deriva de ambas. Eso no es una regla distinta, es una
-vía de construcción distinta, y también una vía de validación distinta (el solver tendría que
-verificar una relación entre tres celdas, no una serie). Encajarlo a la fuerza en `inferSeries` /
-`holdsSeries` produciría un operador que miente sobre su propia semántica. Queda como trabajo
-explícito de la fase 7, con su propia interfaz `TernaryOperator`.
+### Los conjuntistas: una interfaz aparte, no un `RuleOperator` más
+
+En la fase 6 se dejó escrito que los conjuntistas no encajaban en `RuleOperator`. La fase 7 los
+implementó dándoles la razón: tienen interfaz propia, vía de construcción propia y rama propia en
+el solver.
+
+El motivo es estructural, no de comodidad. Todo `RuleOperator` es una función de la forma
+`celda[i+1] = f(celda[i])`: se aplica **a lo largo** de un carril, paso a paso, y su inferencia
+mira una serie de valores. Un conjuntista no es eso, es una relación **ternaria y posicional**:
+
+- **No hay «valor siguiente».** `predict(serie)` no significa nada cuando la tercera casilla
+  depende de las dos anteriores a la vez, no de la última.
+- **No hay serie por elemento.** La relación es sobre el CONJUNTO de posiciones ocupadas de la
+  celda entera, no sobre el atributo de un elemento seguido. De hecho los elementos son
+  indistinguibles por construcción: lo único que la lógica manipula es la PRESENCIA.
+- **La validación es otra.** Hay que comprobar una relación entre tres celdas, no que una serie
+  cumpla una recurrencia.
+
+Forzarlos dentro de `inferSeries`/`holdsSeries` habría producido un operador que miente sobre su
+propia semántica. La interfaz real es mucho más pequeña:
+
+```ts
+export interface TernaryOperator {
+  readonly id: TernaryOperatorId;
+  readonly cost: number;
+  combine(a: ReadonlySet<number>, b: ReadonlySet<number>): Set<number>;
+  readonly text: string;
+}
+```
+
+| Op | Coste | Relación |
+|---|---|---|
+| `SET_UNION` | 4 | `C = A ∪ B` |
+| `SET_INTERSECT` | 5 | `C = A ∩ B` |
+| `SET_XOR` | 6 | `C = A △ B` |
+| `SET_DIFF` | 7 | `C = A ∖ B` |
+
+Los costes no son iguales, y la diferencia es psicológica y no formal: la unión es la lectura que
+primero se intenta, la intersección la segunda, y el XOR obliga a mantener dos condiciones a la
+vez. La diferencia, además, es la única **no conmutativa**, lo que obliga a fijarse en cuál de las
+dos casillas va primero: por eso es la más cara.
+
+#### La condición de solape propio
+
+Un ítem conjuntista sólo es válido si la evidencia identifica CUÁL de las cuatro relaciones es la
+suya. La condición que lo garantiza es sorprendentemente limpia:
+
+> En cada fila, `A ∩ B ≠ ∅`, `A ∖ B ≠ ∅` y `B ∖ A ≠ ∅`.
+
+Con solape propio, las cuatro relaciones dan resultados **distintos dos a dos** en esa fila (está
+demostrado como invariante I37). Sin él no: si los operandos son disjuntos, `A ∪ B = A △ B` y el
+ítem no puede decidir entre las dos lecturas — y un humano tampoco podría (invariante I38).
+
+El generador lo comprueba al muestrear. Antes de imponerlo, más de la mitad de los rechazos en
+dificultad alta eran ambigüedades de este tipo, detectadas correctamente por la puerta G5 pero
+sólo después de construir el ítem entero para tirarlo.
 
 `MARKER_OP` merece un comentario: corresponde a las *"órdenes o instrucciones"* del material EPSO
 (un símbolo dentro de la casilla ordena, por ejemplo, invertir el color). Es cara en MDL (6)

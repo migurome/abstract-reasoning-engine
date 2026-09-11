@@ -47,9 +47,11 @@ function exerciseHtml(e: Exercise, n: number): string {
   const whyNot = e.derivation.whyNot.map((w) => `
     <li><b>${LETTERS[w.option]}</b> — ${w.text} <code>${w.label ?? ''}</code></li>`).join('');
 
-  const dna = e.program.bindings
-    .map((b) => `${b.op}(${String(b.channel)}@${b.axis}${b.params['delta'] !== undefined ? `, Δ=${b.params['delta']}` : ''}${b.params['values'] !== undefined ? `, [${String(b.params['values'])}]` : ''})`)
-    .join(' + ');
+  const dna = e.program.ternary !== undefined
+    ? `${e.program.ternary.op}@${e.program.ternary.axis} (posiciones ocupadas)`
+    : e.program.bindings
+      .map((b) => `${b.op}(${String(b.channel)}@${b.axis}${b.params['delta'] !== undefined ? `, Δ=${b.params['delta']}` : ''}${b.params['values'] !== undefined ? `, [${String(b.params['values'])}]` : ''})`)
+      .join(' + ');
 
   return `
 <article class="ex" id="ex${n}">
@@ -109,7 +111,7 @@ it('genera out/demo.html', () => {
   const all: Exercise[] = [];
   const stats: string[] = [];
 
-  const families: FamilyId[] = ['series', 'grid2x2', 'grid3x3', 'analogy'];
+  const families: FamilyId[] = ['series', 'grid2x2', 'grid3x3', 'analogy', 'setgrid'];
 
   for (const family of families) {
     for (const d of [2, 4, 6, 8, 10]) {
@@ -180,7 +182,7 @@ it('genera out/demo.html', () => {
   .flags { display:flex; flex-wrap:wrap; gap:10px; font-size:13px; margin-top:4px; }
 </style></head><body><div class="wrap">
 <h1>Motor de razonamiento abstracto — banco generado</h1>
-<p class="sub">${all.length} ejercicios generados proceduralmente, validados y explicados. Cuatro familias: serie, matriz 2×2, matriz 3×3 y analogía.</p>
+<p class="sub">${all.length} ejercicios generados proceduralmente, validados y explicados. Cinco familias: serie, matriz 2×2, matriz 3×3, analogía y matriz conjuntista.</p>
 <div class="runstats"><b>Telemetría de generación</b><br>${stats.map((s) => `<code>${s}</code>`).join('<br>')}</div>
 ${all.map((e, i) => exerciseHtml(e, i + 1)).join('')}
 </div>

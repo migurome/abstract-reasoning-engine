@@ -24,7 +24,7 @@ import type { Result } from '../core/result.js';
 import type { Scene } from '../core/scene.js';
 import type { Axis, RuleProgram } from '../rules/types.js';
 
-export type FamilyId = 'series' | 'grid2x2' | 'grid3x3' | 'analogy';
+export type FamilyId = 'series' | 'grid2x2' | 'grid3x3' | 'analogy' | 'setgrid';
 
 export interface Family {
   readonly id: FamilyId;
@@ -42,6 +42,20 @@ export interface Family {
    * lecturas rivales que con cinco.
    */
   readonly epsilon: number;
+
+  /**
+   * ¿Son los carriles INSTANCIAS INDEPENDIENTES de una misma relación, en lugar de
+   * partes de una sola estructura que evoluciona?
+   *
+   * Cambia qué significa que dos celdas del tablero sean idénticas. En una serie o
+   * en una matriz, dos celdas iguales son información perdida: la estructura no
+   * avanza. En una matriz conjuntista, cada fila es una demostración aparte de la
+   * misma relación, y que una celda de la fila 1 coincida con otra de la fila 3 no
+   * resta nada — ocurre continuamente en el material real. Lo que sí importa, y se
+   * sigue comprobando siempre, es que no se repitan celdas DENTRO de un carril ni
+   * que la clave coincida con una celda visible.
+   */
+  readonly independentLanes?: boolean;
 
   /** Carriles del eje: cada uno, una lista ordenada de índices de celda. */
   lanes(axis: Axis): readonly (readonly number[])[];

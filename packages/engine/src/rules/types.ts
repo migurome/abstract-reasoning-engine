@@ -9,6 +9,7 @@
  */
 
 import type { Channel, ItemChannel } from '../core/channels.js';
+import type { TernaryOperatorId } from './ternary.js';
 import type { Layout, Scene } from '../core/scene.js';
 import type { Result } from '../core/result.js';
 import type { Rng } from '../core/rng.js';
@@ -54,10 +55,42 @@ export interface Binding {
   readonly params: Params;
 }
 
-/** El ADN de un ejercicio. */
+/**
+ * Una relación conjuntista instanciada (doc 03.4).
+ *
+ * Va en un campo aparte y no en `bindings` porque no es una regla del mismo tipo:
+ * no se aplica a lo largo del carril sino que RELACIONA sus tres celdas. Mezclarla
+ * con los bindings obligaría a que todo el código que recorre `bindings` supiera
+ * distinguir dos semánticas, que es justo lo que se quiere evitar.
+ */
+export interface TernaryBinding {
+  readonly op: TernaryOperatorId;
+  readonly axis: Axis;
+  /**
+   * Las celdas LIBRES de cada carril, en orden: `[A₀,B₀, A₁,B₁, A₂,B₂]`.
+   *
+   * Viven en el ADN y no se derivan de la semilla porque en un ejercicio
+   * conjuntista **no hay** semilla que propagar: dos de cada tres celdas son
+   * datos de entrada y sólo la tercera es consecuencia. Guardarlas aquí mantiene
+   * la propiedad que sostiene todo el sistema — el ADN reproduce el ejercicio
+   * entero (principio P4) — sin inventar una semilla ficticia.
+   */
+  readonly freeCells: readonly Scene[];
+}
+
+/**
+ * El ADN de un ejercicio.
+ *
+ * Un programa es SERIAL (bindings) o CONJUNTISTA (ternary), nunca las dos cosas.
+ * No es una limitación de implementación sino de legibilidad del ejercicio: si la
+ * presencia de los elementos sigue un XOR y además su tono progresa, hay dos
+ * lógicas de naturaleza distinta compitiendo por la atención, y el ítem deja de
+ * medir razonamiento para medir resistencia al ruido.
+ */
 export interface RuleProgram {
   readonly seedScene: Scene;
   readonly bindings: readonly Binding[];
+  readonly ternary?: TernaryBinding;
 }
 
 export interface Ctx {
@@ -75,7 +108,9 @@ export interface Perturbation {
 export type ErrorLabel =
   | 'RULE_OMITTED' | 'RULE_INVERTED' | 'RULE_MAGNITUDE' | 'PHASE_OFF_BY_ONE'
   | 'LAST_CELL_REPEATED' | 'CHANNEL_SWAPPED' | 'WRONG_SELECTOR' | 'WRONG_AXIS'
-  | 'ACCEL_AS_LINEAR' | 'CELL_COPIED' | 'LOCAL_PERTURBATION';
+  | 'ACCEL_AS_LINEAR' | 'CELL_COPIED' | 'LOCAL_PERTURBATION'
+  // conjuntistas
+  | 'SET_WRONG_OP' | 'SET_OPERANDS_SWAPPED';
 
 /** Explicación estructurada de una regla, para la derivación (doc 06.4). */
 export interface Derivation {

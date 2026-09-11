@@ -61,10 +61,38 @@ type StoredDerivation = {
 
 /** Firma de la COMBINACIÓN de operadores: control de sobreexposición (riesgo R9). */
 function ruleSignature(e: Exercise): string {
+  if (e.program.ternary !== undefined) return `${e.program.ternary.op}:slot`;
   return e.program.bindings
     .map((b) => `${b.op}:${b.channel}`)
     .sort()
     .join('+');
+}
+
+/**
+ * Lógicas del ejercicio, ya sean seriales o conjuntistas. Un programa conjuntista
+ * tiene los `bindings` vacíos y su única lógica en `ternary`: contarlos daría cero
+ * lógicas y la ficha de revisión mostraría un ADN en blanco.
+ */
+function ruleRows(e: Exercise): Parameters<typeof saveExercise>[1]['rules'] {
+  if (e.program.ternary !== undefined) {
+    const t = e.program.ternary;
+    return [{
+      bindingIdx: 0,
+      ruleId: t.op,
+      channel: 'slot',
+      axis: t.axis,
+      params: {},
+      eliminates: e.derivation.reasons[0]?.eliminates ?? [],
+    }];
+  }
+  return e.program.bindings.map((b, i) => ({
+    bindingIdx: i,
+    ruleId: b.op,
+    channel: String(b.channel),
+    axis: b.axis,
+    params: b.params,
+    eliminates: e.derivation.reasons[i]?.eliminates ?? [],
+  }));
 }
 
 function toSaveInput(e: Exercise): Parameters<typeof saveExercise>[1] {
@@ -87,18 +115,11 @@ function toSaveInput(e: Exercise): Parameters<typeof saveExercise>[1] {
     ambiguityScore: e.quality.ambiguity,
     difficultyPrior: e.quality.difficulty,
     ruleSignature: ruleSignature(e),
-    nRules: e.program.bindings.length,
+    nRules: e.program.ternary === undefined ? e.program.bindings.length : 1,
     mdlMin: Number.isFinite(e.solve.mdlMin) ? e.solve.mdlMin : 0,
     mdlIntended: e.mdlIntended,
     visualComplexity: e.quality.visualComplexity,
-    rules: e.program.bindings.map((b, i) => ({
-      bindingIdx: i,
-      ruleId: b.op,
-      channel: String(b.channel),
-      axis: b.axis,
-      params: b.params,
-      eliminates: e.derivation.reasons[i]?.eliminates ?? [],
-    })),
+    rules: ruleRows(e),
   };
 }
 
@@ -107,7 +128,7 @@ function toSaveInput(e: Exercise): Parameters<typeof saveExercise>[1] {
  * Idempotente: `saveExercise` usa INSERT OR IGNORE y las seeds son deterministas,
  * así que llamarlo dos veces no duplica nada.
  */
-const FAMILIES: FamilyId[] = ['series', 'grid2x2', 'grid3x3', 'analogy'];
+const FAMILIES: FamilyId[] = ['series', 'grid2x2', 'grid3x3', 'analogy', 'setgrid'];
 const LEVELS = [2, 4, 6, 8, 10];
 
 export function ensureBank(perCell = 3): { created: number; total: number } {

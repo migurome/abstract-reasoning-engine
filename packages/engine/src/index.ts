@@ -9,6 +9,7 @@ export * from './core/result.js';
 export * from './rules/types.js';
 export * from './rules/registry.js';
 export * from './rules/apply.js';
+export * from './rules/ternary.js';
 export * from './families/types.js';
 export * from './families/registry.js';
 export * from './solve/tracks.js';

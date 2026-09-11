@@ -18,6 +18,7 @@ import { programExplainsAll } from '../../src/rules/apply.js';
 import { allFamilies, getFamily } from '../../src/families/registry.js';
 import type { FamilyId } from '../../src/families/types.js';
 import type { Scene } from '../../src/core/scene.js';
+import { getTernary, ternaryHolds } from '../../src/rules/ternary.js';
 
 interface Violation { seed: string; family: string; invariant: string; detail: string }
 
@@ -61,8 +62,27 @@ function checkInvariants(e: Exercise): Violation[] {
     add('I28', `la clave es única en: ${anticue.keySingletons.join(', ')}`);
   }
 
-  // I30 · el programa explica TODOS los carriles, no sólo el que lleva a la incógnita
-  if (!programExplainsAll(e.program, board, (axis) => family.lanes(axis))) {
+  // I30 · el programa explica TODOS los carriles, no sólo el que lleva a la incógnita.
+  // Para un programa conjuntista, «explicar» es que la relación se cumpla en las
+  // tres filas: sin eso, las dos primeras no son demostraciones sino decorado.
+  if (e.program.ternary !== undefined) {
+    const t = e.program.ternary;
+    const op = getTernary(t.op);
+    const bad = family.lanes(t.axis).flatMap((lane, r) => {
+      if (lane.length !== 3) return [r];
+      const [i0, i1, i2] = lane as [number, number, number];
+      const a = board[i0], b2 = board[i1], c = board[i2];
+      const holds = a !== undefined && b2 !== undefined && c !== undefined && ternaryHolds(op, a, b2, c);
+      return holds ? [] : [r];
+    });
+    if (bad.length > 0) add('I30', `la relación ${t.op} no se cumple en los carriles ${bad.join(',')}`);
+
+    // I39 · todos los elementos son idénticos salvo en posición: si un ítem
+    // conjuntista tuviera figuras distintas, invitaría a buscar reglas de atributo
+    // inexistentes.
+    const shapes = new Set(board.flatMap((c) => c.items.map((i) => `${i.glyph.kind}/${i.attrs.size}/${i.attrs.tone}/${i.attrs.fill}`)));
+    if (shapes.size > 1) add('I39', `el tablero mezcla ${shapes.size} apariencias distintas`);
+  } else if (!programExplainsAll(e.program, board, (axis) => family.lanes(axis))) {
     add('I30', 'el programa no explica todos los carriles');
   }
 
@@ -79,7 +99,7 @@ function checkInvariants(e: Exercise): Violation[] {
 }
 
 describe('gauntlet de generación', () => {
-  const FAMILIES: FamilyId[] = ['series', 'grid2x2', 'grid3x3', 'analogy'];
+  const FAMILIES: FamilyId[] = ['series', 'grid2x2', 'grid3x3', 'analogy', 'setgrid'];
 
   for (const familyId of FAMILIES) {
     it(`familia ${familyId}: sin violaciones en ningún nivel de dificultad`, () => {

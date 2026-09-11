@@ -14,6 +14,7 @@
 import type { Scene } from '../core/scene.js';
 import { sceneDistance } from '../core/matching.js';
 import { getOperator } from '../rules/registry.js';
+import { getTernary } from '../rules/ternary.js';
 import type { RuleProgram } from '../rules/types.js';
 import type { SolveReport } from '../solve/solver.js';
 import type { EliminationMatrix } from './elimination.js';
@@ -95,9 +96,17 @@ export function evaluate(args: {
   const quality = Math.max(0, Math.min(100, 100 - penalties.reduce((a, p) => a + p.amount, 0)));
 
   // ── Dificultad a priori (doc 08.4, fase A) ────────────────────────────────
-  const effectiveRules = program.bindings.length - elimination.decorativeBindings.length;
+  // Un programa conjuntista tiene UNA lógica y cero `bindings`: la relación vive en
+  // `ternary`. Contar `bindings.length` dejaba estos ítems con cero lógicas
+  // efectivas y sin el término de «lógica cara», pese a que un XOR o una diferencia
+  // son de los operadores más caros del catálogo. Los dos términos se quedaban a
+  // cero en silencio, que es la peor forma de equivocarse en una fórmula.
+  const ruleCount = program.ternary === undefined ? program.bindings.length : 1;
+  const effectiveRules = ruleCount - elimination.decorativeBindings.length;
   const varying = ITEM_CHANNELS.filter((ch) => channelVaries(cells, ch)).length;
-  const hasExpensiveRule = program.bindings.some((b) => getOperator(b.op).cost(b.params) >= 5);
+  const hasExpensiveRule = program.ternary === undefined
+    ? program.bindings.some((b) => getOperator(b.op).cost(b.params) >= 5)
+    : getTernary(program.ternary.op).cost >= 5;
   const hasConst = program.bindings.some((b) => b.op === 'CONST');
 
   // Dos decisiones de calibración, ambas aprendidas midiendo y no supuestas:
