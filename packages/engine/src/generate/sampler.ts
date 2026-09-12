@@ -16,11 +16,12 @@
  */
 
 import { FILL, ROT_STEPS, SIDES_MIN, TONE } from '../core/lattices.js';
-import { channelSize, type ItemChannel } from '../core/channels.js';
+import { channelSize, isCyclicChannel, type ItemChannel } from '../core/channels.js';
 import type { Rng } from '../core/rng.js';
 import { makeItem, slotCount, type Glyph, type Item, type Layout, type Scene } from '../core/scene.js';
 import type { Axis, Binding, OperatorId, Params, RuleProgram } from '../rules/types.js';
 import { getTernary, ternaryOperators, type TernaryOperatorId } from '../rules/ternary.js';
+import type { MarkerBinding } from '../rules/marker.js';
 import { canonicalKey, isFillable, rotationOrder } from '../core/canonical.js';
 import type { Family } from '../families/types.js';
 
@@ -589,6 +590,230 @@ export function sampleTernaryProgram(rng: Rng, cfg: SampleConfig): SampledSetPro
   };
 }
 
+// ─── Programas de INSTRUCCIÓN (O16) ────────────────────────────────────────
+
+/**
+ * Muestreo de un programa de MARCADOR (doc 03, O16).
+ *
+ * Tercera vía, por el mismo motivo que la ternaria tiene la suya: aquí la semilla
+ * no basta como ADN. La secuencia de órdenes es un dato libre —lo que el ejercicio
+ * enuncia— y hay que sortearla, no derivarla.
+ *
+ * Todo lo que hace legible una instrucción se CONSTRUYE aquí en vez de comprobarse
+ * después, que es la disciplina del resto de este fichero:
+ *
+ *  1. **El marcador tiene que verse como un marcador.** Glifo propio, hueco propio
+ *     y ningún sujeto que lo comparta. Si se confundiera con la figura, el
+ *     ejercicio no tendría instrucción: tendría ruido.
+ *  2. **Todas las órdenes aparecen, y ninguna hace lo que otra.** Si una orden no
+ *     sale nunca no hay nada que demostrar; si dos hacen lo mismo, lo que hay es
+ *     una progresión corriente con un adorno al lado — y el solver lo descubre y la
+ *     lee así, que es más barato. Sería un ítem fácil disfrazado de difícil, el
+ *     peor resultado posible para la calibración.
+ *  3. **Ninguna casilla se repite.** Dos casillas son iguales si coinciden en lo
+ *     que se ve, y lo que se ve aquí es el par (figura, orden).
+ */
+export interface SampledMarkerProgram {
+  readonly program: RuleProgram;
+  readonly marker: MarkerBinding;
+}
+
+/** Variantes de marcador: qué símbolo, en qué canal se lee y con qué estados. */
+const MARKER_KITS: readonly {
+  glyph: Glyph; signal: ItemChannel; states: readonly number[];
+}[] = [
+  // Una flecha que apunta arriba o abajo. Orden de simetría 1: los 24 giros se ven.
+  { glyph: { kind: 'arrow' }, signal: 'rot', states: [0, 12] },
+  // Tres direcciones. Una orden más que recordar, y con ella el salto al tramo
+  // extremo de la escala que `MARKER_OP` promete (doc 03, O16).
+  { glyph: { kind: 'arrow' }, signal: 'rot', states: [0, 6, 12] },
+  // Un símbolo claro u oscuro. El tono es el contraste más inmediato que hay.
+  { glyph: { kind: 'circle' }, signal: 'tone', states: [0, 2] },
+  { glyph: { kind: 'circle' }, signal: 'tone', states: [0, 1, 2] },
+];
+
+/**
+ * Canales que una orden puede gobernar, con los pasos que tienen sentido en cada
+ * uno. Se dan como repertorio y el muestreo compone tantos como estados tenga el
+ * marcador. `slot` queda fuera: los sujetos chocarían con el hueco reservado.
+ */
+const MARKER_TARGETS: readonly { channel: ItemChannel; steps: readonly number[] }[] = [
+  { channel: 'rot', steps: [6, -6, 3, -3, 9, -9] },
+  { channel: 'fill', steps: [1, -1, 2, -2] },
+  { channel: 'size', steps: [1, -1, 2] },
+  { channel: 'tone', steps: [1, -1] },
+];
+
+/** Intentos de composición antes de rendirse y volver a la vía serial. */
+const MARKER_TRIES = 40;
+
+/** Hueco reservado al marcador. Ningún sujeto lo ocupa. */
+const MARKER_SLOT = 0;
+
+/**
+ * ¿Puede esta familia llevar una instrucción?
+ *
+ * Una orden gobierna UN recorrido: con dos ejes habría que decidir a cuál obedece
+ * cada casilla, y eso ya no es una orden sino un acertijo sobre la orden. Y hacen
+ * falta al menos cuatro casillas, o no hay transiciones donde demostrar que las
+ * órdenes distintas hacen cosas distintas.
+ *
+ * Se pregunta ANTES de sortear nada, y eso importa más de lo que parece: si el
+ * sorteo se consumiera igualmente en las familias que no admiten marcador, el flujo
+ * aleatorio se desplazaría y todas ellas generarían ejercicios distintos a los de
+ * ayer sin que nada hubiera cambiado para ellas. Las mediciones publicadas de
+ * `grid3x3`, `analogy` y las conjuntistas dejarían de reproducirse por un cambio
+ * que no les afecta.
+ */
+export function familyAllowsMarker(family: Family): boolean {
+  if (family.axes.length !== 1 || family.axes[0] !== 'seq') return false;
+  const lane = family.lanes('seq')[0];
+  return lane !== undefined && lane.length >= 4;
+}
+
+export function sampleMarkerProgram(rng: Rng, cfg: SampleConfig): SampledMarkerProgram | null {
+  const family = cfg.family;
+  if (!familyAllowsMarker(family)) return null;
+  const axis = 'seq' as Axis;
+  const lane = family.lanes(axis)[0] as readonly number[];
+
+  const layout: Layout = { kind: 'ring', n: 8 };
+  // Sólo las `lane.length - 1` primeras órdenes gobiernan una transición; la última
+  // casilla lleva símbolo porque lo lleva el formato, pero no manda sobre nada.
+  const gobiernan = lane.length - 1;
+
+  for (let intento = 0; intento < MARKER_TRIES; intento++) {
+    const kit = rng.pick(MARKER_KITS);
+    // Hacen falta tantas transiciones como órdenes, y una más para que alguna se
+    // repita: si cada orden apareciera exactamente una vez, «la orden manda» y
+    // «cada casilla hace una cosa distinta» serían indistinguibles.
+    if (kit.states.length > gobiernan - 1) continue;
+
+    const target = rng.pick(MARKER_TARGETS.filter((t) => t.channel !== kit.signal));
+    if (target === undefined) continue;
+
+    const steps = rng.shuffle([...target.steps]).slice(0, kit.states.length);
+    if (steps.length < kit.states.length) continue;
+
+    const signals = Array.from({ length: lane.length }, () => rng.int(kit.states.length));
+    if (new Set(signals.slice(0, gobiernan)).size !== kit.states.length) continue;
+
+    // ── Recorrido del canal gobernado ───────────────────────────────────────
+    const size = channelSize(target.channel, layout);
+    const cyclic = isCyclicChannel(target.channel);
+    let acc = 0;
+    const recorrido = [0];
+    for (let t = 0; t < gobiernan; t++) {
+      acc += steps[signals[t] as number] as number;
+      recorrido.push(acc);
+    }
+
+    // Valor inicial que aguanta el recorrido entero: se construye para que quepa,
+    // igual que `startForProgression`.
+    let start: number;
+    if (cyclic) {
+      start = rng.int(size);
+    } else {
+      const min = -Math.min(...recorrido);
+      const max = size - 1 - Math.max(...recorrido);
+      if (min > max) continue;
+      start = rng.range(min, max);
+    }
+    const valores = recorrido.map((d) => (((start + d) % size) + size) % size);
+
+    // ── La condición que evita el tablero degenerado ────────────────────────
+    //
+    // Exigir que los VALORES fueran todos distintos sería más fuerte de lo
+    // necesario y dejaría fuera los retículos pequeños —el tono tiene tres valores
+    // y no hay forma de recorrer seis casillas sin repetir—. La condición exacta es
+    // que no se repita el PAR (figura, orden), que es lo que se ve. Comprobarlo
+    // aquí en vez de descubrirlo en `DEGENERATE_BOARD` tras construir el tablero
+    // entero: era más de la mitad de los intentos de esta vía.
+    const pares = valores.map((v, i) => `${v}|${signals[i] as number}`);
+    if (new Set(pares).size !== pares.length) continue;
+    if (new Set(valores).size < 2) continue;
+
+    // ── Glifo de los sujetos ────────────────────────────────────────────────
+    //
+    // Para una orden sobre el GIRO no basta con que la orientación se vea: hay que
+    // mirar el periodo de simetría. Un cuadrado tiene orden 4, así que la
+    // canonicalización reduce `rot` módulo 6 y los giros de 90° son literalmente
+    // la misma figura. El tablero salía con casillas idénticas y se rechazaba por
+    // `DEGENERATE_BOARD` — el 56 % de los intentos de esta vía, y por un motivo
+    // que no tenía nada que ver con la instrucción.
+    //
+    // Se toman los glifos de `ROTATABLE`, que ya están filtrados por
+    // conmensurabilidad con el retículo, y el recorrido se comprueba módulo el
+    // periodo REAL del glifo, unas líneas más abajo.
+    const usables = (target.channel === 'rot' ? ROTATABLE : NEUTRAL).filter((g) =>
+      g.kind !== kit.glyph.kind
+      && (target.channel !== 'rot' || Number.isFinite(rotationOrder(g)))
+      && (target.channel !== 'fill' || isFillable(g))
+      && (target.channel !== 'tone' || isFillable(g)));
+    if (usables.length === 0) continue;
+    const subjectGlyph = rng.pick(usables);
+
+    // El periodo con el que el ojo ve este canal sobre este glifo. Sólo el giro lo
+    // tiene distinto del retículo; en los demás canales coinciden.
+    const periodo = target.channel === 'rot'
+      ? (Number.isInteger(size / rotationOrder(subjectGlyph)) ? size / rotationOrder(subjectGlyph) : size)
+      : size;
+    const vistos = valores.map((v) => ((v % periodo) + periodo) % periodo);
+    const paresVistos = vistos.map((v, i) => `${v}|${signals[i] as number}`);
+    if (new Set(paresVistos).size !== paresVistos.length) continue;
+    if (new Set(vistos).size < 2) continue;
+
+    // Lo que esta comprobación NO alcanza, y por qué se deja a la puerta: la
+    // canonicalización colapsa combinaciones que la aritmética ve distintas. Un
+    // elemento con `tone` blanco no muestra relleno, así que `fill=4,tone=0` y
+    // `fill=0,tone=0` son la MISMA figura (doc 02.5). Comprobarlo aquí exigiría
+    // construir el tablero, que es lo que hace el generador dos líneas después;
+    // duplicarlo sólo movería el rechazo de sitio.
+
+    // ── Escena semilla: marcador en su hueco, sujetos en los demás ──────────
+    const nSubjects = Math.min(rng.range(1, 2), Math.max(1, cfg.maxItems - 1));
+    const libres = rng.shuffle(
+      Array.from({ length: slotCount(layout) }, (_, i) => i).filter((i) => i !== MARKER_SLOT),
+    ).slice(0, nSubjects);
+
+    const marker: MarkerBinding = {
+      axis: 'seq', glyph: kit.glyph.kind, slot: MARKER_SLOT,
+      signal: kit.signal, target: target.channel,
+      states: kit.states, steps, signals,
+    };
+
+    const items: Item[] = [
+      makeItem('m', kit.glyph, MARKER_SLOT, {
+        size: 1, stroke: 2, fill: 0, tone: 2,
+        [kit.signal]: kit.states[signals[0] as number] as number,
+      }),
+      ...libres.map((slot, i) => makeItem(`s${i}`, subjectGlyph, slot, {
+        size: 2, rot: 0, fill: 4, tone: 2, stroke: 2, hatch: 0, flip: 0,
+        [target.channel]: start,
+      })),
+    ];
+
+    return { program: { seedScene: { layout, items }, bindings: [], marker }, marker };
+  }
+
+  return null;
+}
+
+/**
+ * Dificultad a partir de la cual se sortean instrucciones, y con qué frecuencia.
+ *
+ * El doc 03 reserva `MARKER_OP` para dificultad alta y la razón es su coste: 6, el
+ * más caro del catálogo. Un ítem de instrucción no puede salir fácil ni forzándolo,
+ * así que ofrecerlo en la parte baja de la escala sólo produciría ejercicios cuya
+ * dificultad medida no se parece a la pedida — que es justo lo que penaliza el
+ * indicador de correlación del doc 12.5.
+ *
+ * La probabilidad crece con la dificultad en vez de ser fija porque en el 7 la
+ * instrucción es una opción entre otras y en el 10 es casi la única forma de
+ * llegar: una serie con cuatro lógicas satura los retículos (ver `ruleCountFor`).
+ */
+const MARKER_MIN_DIFFICULTY = 7;
+
 /**
  * Punto de entrada único del muestreo. Despacha según la clase de programa que la
  * FAMILIA declara, de modo que ni el generador ni ninguna otra capa necesitan saber
@@ -596,8 +821,17 @@ export function sampleTernaryProgram(rng: Rng, cfg: SampleConfig): SampledSetPro
  */
 export function sampleFor(
   rng: Rng, cfg: SampleConfig,
-): SampledProgram | SampledSetProgram | null {
-  return cfg.family.programKind === 'ternary'
-    ? sampleTernaryProgram(rng, cfg)
-    : sampleProgram(rng, cfg);
+): SampledProgram | SampledSetProgram | SampledMarkerProgram | null {
+  if (cfg.family.programKind === 'ternary') return sampleTernaryProgram(rng, cfg);
+
+  if (familyAllowsMarker(cfg.family)
+      && cfg.targetDifficulty >= MARKER_MIN_DIFFICULTY
+      && rng.chance(cfg.targetDifficulty - MARKER_MIN_DIFFICULTY + 1, 5)) {
+    const m = sampleMarkerProgram(rng.derive('marker'), cfg);
+    // Si la composición no cuaja se sigue por la vía serial en vez de abandonar:
+    // la dificultad se alcanza también con más lógicas.
+    if (m !== null) return m;
+  }
+
+  return sampleProgram(rng, cfg);
 }

@@ -83,11 +83,44 @@ export interface AnticueReport {
  */
 const COUNT_FEATURES: readonly string[] = ['nº de elementos', 'slots ocupados', 'tinta total'];
 
-export function governedFeatures(program: { ternary?: { op: string }; bindings: readonly { channel: unknown }[] }): ReadonlySet<string> {
+/**
+ * Rasgo superficial que cada canal DETERMINA, cuando una lógica lo gobierna.
+ *
+ * Mismo razonamiento que `COUNT_FEATURES` y misma necesidad, descubierta igual: al
+ * añadir las instrucciones (O16), sus distractores desplazan el canal que la orden
+ * gobierna, así que las cinco opciones difieren justo en él y las cinco —clave
+ * incluida— salen singletons. `SINGLETON_KEY` se llevaba el 40 % de los intentos
+ * acusando a la lógica de ser una pista, que es literalmente el fallo que este
+ * mecanismo existe para no cometer.
+ *
+ * `rot` no aparece: ningún rasgo superficial de la lista depende de la orientación,
+ * así que una orden sobre el giro no gobierna ninguno y no hay nada que eximir.
+ */
+const CHANNEL_FEATURES: Readonly<Record<string, readonly string[]>> = {
+  tone: ['tono dominante'],
+  fill: ['relleno dominante', 'tinta total'],
+  size: ['tamaño máximo', 'tinta total'],
+  glyph: ['forma dominante', 'variedad de formas'],
+  slot: ['slots ocupados'],
+};
+
+export function governedFeatures(program: {
+  ternary?: { op: string };
+  marker?: { target: string };
+  bindings: readonly { channel: unknown }[];
+}): ReadonlySet<string> {
   const out = new Set<string>();
   const arithmetic = program.ternary !== undefined && program.ternary.op.startsWith('COMBINE_');
   const countRule = program.bindings.some((b) => b.channel === 'count');
   if (arithmetic || countRule) for (const f of COUNT_FEATURES) out.add(f);
+
+  // Una instrucción determina POR COMPLETO el canal que gobierna: leerlo no es un
+  // atajo, es resolver el ejercicio. Sólo se exime el canal gobernado; los demás
+  // rasgos siguen vigilados, que es lo que impide que esto se convierta en una
+  // puerta abierta.
+  if (program.marker !== undefined) {
+    for (const f of CHANNEL_FEATURES[program.marker.target] ?? []) out.add(f);
+  }
   return out;
 }
 

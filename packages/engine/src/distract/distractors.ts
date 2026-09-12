@@ -13,7 +13,7 @@
  */
 
 import { canonicalKey } from '../core/canonical.js';
-import { COUNT_SIZE, channelSize, getChannel, isItemChannel, sceneCount, setChannel, type ItemChannel } from '../core/channels.js';
+import { COUNT_SIZE, channelSize, getChannel, isCyclicChannel, isItemChannel, sceneCount, setChannel, type ItemChannel } from '../core/channels.js';
 import { sceneDistance } from '../core/matching.js';
 import type { Rng } from '../core/rng.js';
 import { sceneFromSlots, slotCount, type Item, type Scene } from '../core/scene.js';
@@ -22,6 +22,8 @@ import { resolveSelector, type Binding, type ErrorLabel } from '../rules/types.j
 import type { RuleProgram } from '../rules/types.js';
 import { laneToUnknown, type Family } from '../families/types.js';
 import { getTernary, slotsOf, ternaryOperators } from '../rules/ternary.js';
+import { isMarker, signalOf, subjectsOf } from '../rules/marker.js';
+import { applyBoundary } from '../core/lattices.js';
 import { neighbourFor, predecessorFor } from '../quality/elimination.js';
 
 export interface Candidate {
@@ -264,6 +266,137 @@ function nudgedSlots(
   return out;
 }
 
+/**
+ * Distractores de un ítem de INSTRUCCIÓN (O16, doc 07.2, mutaciones M18-M21).
+ *
+ * Todos se construyen DESPLAZANDO el canal que la orden gobierna a partir de la
+ * clave, y eso no es un atajo de implementación sino la forma correcta: la clave
+ * vale `v + paso_correcto`, así que quien aplica `paso_equivocado` obtiene
+ * exactamente `clave + (equivocado − correcto)`. Construirlo así garantiza además
+ * lo que más importa aquí: **todas las opciones llevan el mismo marcador**.
+ *
+ * Si el marcador cambiara entre opciones sería una pista superficial devastadora —
+ * bastaría buscar la que lleva el símbolo «correcto» sin entender la orden—, y
+ * además sería incoherente: el marcador es ENUNCIADO, no respuesta.
+ *
+ *  M18 · **La orden contraria.** El error dominante: se ve que hay una instrucción,
+ *        se lee al revés. Es el equivalente de invertir el sentido de una regla.
+ *  M19 · **Obedecer al marcador de la casilla que falta**, en vez de al de la
+ *        anterior. Es el error de quien entiende la indirección pero la aplica un
+ *        paso tarde, y sólo existe porque hay un símbolo en cada casilla.
+ *  M20 · **La orden correcta con la magnitud equivocada.**
+ *  M21 · **Desobedecer**: dejar la figura como estaba, o copiar otra casilla.
+ */
+function markerCandidates(
+  cells: readonly Scene[], family: Family, program: RuleProgram, key: Scene, rng: Rng,
+  push: (scene: Scene | null, label: ErrorLabel, bindingIndex: number) => void,
+): void {
+  const m = program.marker;
+  if (m === undefined) return;
+
+  const found = laneToUnknown(family, m.axis);
+  if (found === null || found.at < 1) return;
+  const from = cells[found.lane[found.at - 1] as number];
+  if (from === undefined) return;
+
+  const layout = key.layout;
+  const size = channelSize(m.target, layout);
+  const cyclic = isCyclicChannel(m.target);
+
+  const estado = signalOf(from, m);
+  if (estado === null) return;
+  const k = m.states.indexOf(estado);
+  const correcto = m.steps[k];
+  if (correcto === undefined) return;
+
+  /** La clave con el canal gobernado desplazado: el marcador se queda intacto. */
+  const desplazada = (delta: number): Scene | null => {
+    if (delta === 0) return null;
+    const items: Item[] = [];
+    for (const it of key.items) {
+      if (isMarker(it, m)) { items.push(it); continue; }
+      const cur = getChannel(it, m.target);
+      if (cur === null) return null;
+      const next = applyBoundary(cur + delta, size, cyclic ? 'wrap' : 'fail');
+      if (next === null) return null;
+      items.push(setChannel(it, m.target, next));
+    }
+    return { ...key, items };
+  };
+
+  // M18 · la orden contraria.
+  for (let j = 0; j < m.steps.length; j++) {
+    if (j === k) continue;
+    push(desplazada((m.steps[j] as number) - correcto), 'RULE_INVERTED', -1);
+  }
+
+  // M19 · obedecer al marcador de la casilla que falta, no al de la anterior.
+  const suyo = m.steps[m.signals[found.at] ?? -1];
+  if (suyo !== undefined) push(desplazada(suyo - correcto), 'PHASE_OFF_BY_ONE', -1);
+
+  // M20 · la dirección buena, la cantidad mala.
+  const signo = Math.sign(correcto) === 0 ? 1 : Math.sign(correcto);
+  push(desplazada(signo), 'RULE_MAGNITUDE', -1);
+  push(desplazada(-signo), 'RULE_MAGNITUDE', -1);
+  push(desplazada(correcto), 'RULE_MAGNITUDE', -1);       // el doble del paso
+
+  // M21 · desobedecer: la figura se queda como estaba.
+  push(desplazada(-correcto), 'LAST_CELL_REPEATED', -1);
+
+  // M22 · obedecer al canal equivocado.
+  //
+  // Se deja el canal gobernado como estaba y se mueve OTRO la misma cantidad: es
+  // quien ha entendido que el símbolo manda pero no sobre qué. Aporta la cuarta
+  // etiqueta distinta, que es un requisito duro de la selección — sin ella, en un
+  // retículo pequeño los desplazamientos disponibles colapsaban entre sí y el
+  // rechazo `NOT_ENOUGH_DISTRACTORS` se llevaba más de un tercio de estos ítems.
+  const quieta = desplazada(-correcto);
+  if (quieta !== null) {
+    for (const ch of ['size', 'tone', 'fill', 'rot'] as const) {
+      if (ch === m.target || ch === m.signal) continue;
+      const otroSize = channelSize(ch, layout);
+      const otroCiclico = isCyclicChannel(ch);
+      const items: Item[] = [];
+      let ok = true;
+      for (const it of quieta.items) {
+        if (isMarker(it, m)) { items.push(it); continue; }
+        const cur = getChannel(it, ch);
+        const next = cur === null ? null : applyBoundary(cur + correcto, otroSize, otroCiclico ? 'wrap' : 'fail');
+        if (next === null) { ok = false; break; }
+        items.push(setChannel(it, ch, next));
+      }
+      if (ok) push({ ...quieta, items }, 'CHANNEL_SWAPPED', -1);
+    }
+  }
+
+  // …o toma el valor de otra casilla del tablero.
+  const valorClave = getChannel(subjectsOf(key, m)[0] as Item, m.target);
+  for (let t = 0; t < cells.length && valorClave !== null; t++) {
+    if (t === family.unknownIndex) continue;
+    const otra = cells[t];
+    const sujeto = otra === undefined ? undefined : subjectsOf(otra, m)[0];
+    if (sujeto === undefined) continue;
+    const v = getChannel(sujeto, m.target);
+    if (v === null) continue;
+    push(desplazada(v - valorClave), 'CELL_COPIED', -1);
+  }
+
+  // Perturbación local en un canal que la orden NO gobierna: es el error de
+  // detalle, no de lógica, y hace falta para que las distancias no se agolpen.
+  for (const ch of ['size', 'tone', 'fill'] as const) {
+    if (ch === m.target) continue;
+    const idx = key.items.findIndex((it) => !isMarker(it, m));
+    const item = key.items[idx];
+    if (item === undefined) continue;
+    const cur = getChannel(item, ch);
+    if (cur === null) continue;
+    const delta = rng.chance() ? 1 : -1;
+    const next = ((cur + delta) % channelSize(ch, layout) + channelSize(ch, layout)) % channelSize(ch, layout);
+    push({ ...key, items: key.items.map((it, i) => (i === idx ? setChannel(it, ch, next) : it)) },
+      'LOCAL_PERTURBATION', -1);
+  }
+}
+
 export function generateCandidates(
   cells: readonly Scene[], family: Family, program: RuleProgram, key: Scene, rng: Rng,
 ): readonly Candidate[] {
@@ -286,6 +419,11 @@ export function generateCandidates(
 
   if (program.ternary !== undefined) {
     setCandidates(cells, family, program, key, rng, push);
+    return dedupe(out);
+  }
+
+  if (program.marker !== undefined) {
+    markerCandidates(cells, family, program, key, rng, push);
     return dedupe(out);
   }
 

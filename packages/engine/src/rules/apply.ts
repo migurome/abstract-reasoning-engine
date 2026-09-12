@@ -19,6 +19,7 @@ import type { Result } from '../core/result.js';
 import type { Item, Scene } from '../core/scene.js';
 import { getOperator } from './registry.js';
 import { getTernary } from './ternary.js';
+import { applyMarker, markerCost, markerHolds } from './marker.js';
 import type { Axis, Binding, Ctx, RuleProgram } from './types.js';
 import { bindingCost, resolveSelector } from './types.js';
 
@@ -102,8 +103,23 @@ export function applyProgram(ctx: Ctx, program: RuleProgram): Result<Scene> {
   return applyBindings(ctx, program.bindings);
 }
 
-/** Aplica sólo los bindings de un eje concreto. */
+/**
+ * Aplica sólo las lógicas de un eje concreto.
+ *
+ * La instrucción de un programa de marcador (O16) se aplica aquí y no en la
+ * familia, y ésa es la razón de que añadir esta tercera clase de programa no haya
+ * tocado ni una línea de `families/`: `build` sigue llamando a `applyAxis` sin
+ * saber qué clase de lógica hay dentro.
+ */
 export function applyAxis(ctx: Ctx, program: RuleProgram, axis: Axis): Result<Scene> {
+  if (program.marker !== undefined && program.marker.axis === axis) {
+    const last = ctx.history[ctx.history.length - 1];
+    if (last === undefined) return fail('RULE_FAILED', 'historial vacío');
+    const next = applyMarker(last, program.marker, ctx.history.length, ctx.layout);
+    return next === null
+      ? fail('RULE_FAILED', 'la instrucción desbordó el canal que gobierna')
+      : ok(next);
+  }
   return applyBindings(ctx, program.bindings.filter((b) => b.axis === axis));
 }
 
@@ -121,6 +137,14 @@ export function programExplainsAll(
   lanesOf: (axis: Axis) => readonly (readonly number[])[],
 ): boolean {
   if (cells.length < 2) return false;
+
+  // Un programa de instrucción tiene UNA lógica y cero bindings: la orden debe
+  // cumplirse en todas las transiciones de todos los carriles de su eje.
+  if (program.marker !== undefined) {
+    const m = program.marker;
+    const layout = program.seedScene.layout;
+    return lanesOf(m.axis).every((lane) => markerHolds(cells, lane, m, layout));
+  }
 
   for (const b of program.bindings) {
     const op = getOperator(b.op);
@@ -178,5 +202,6 @@ export function programCost(program: RuleProgram): number {
  */
 export function programRuleCost(program: RuleProgram): number {
   if (program.ternary !== undefined) return getTernary(program.ternary.op).cost;
+  if (program.marker !== undefined) return markerCost(program.marker);
   return program.bindings.reduce((acc, b) => acc + bindingCost(getOperator(b.op), b), 0);
 }

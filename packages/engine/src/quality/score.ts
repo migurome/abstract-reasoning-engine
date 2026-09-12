@@ -15,6 +15,7 @@ import type { Scene } from '../core/scene.js';
 import { sceneDistance } from '../core/matching.js';
 import { getOperator } from '../rules/registry.js';
 import { getTernary } from '../rules/ternary.js';
+import { markerCost } from '../rules/marker.js';
 import type { RuleProgram } from '../rules/types.js';
 import type { SolveReport } from '../solve/solver.js';
 import type { EliminationMatrix } from './elimination.js';
@@ -110,13 +111,17 @@ export function evaluate(args: {
   // `ternary`. Contar `bindings.length` dejaba estos ítems con cero lógicas
   // efectivas y sin el término de «lógica cara», pese a que un XOR o una diferencia
   // son de los operadores más caros del catálogo. Los dos términos se quedaban a
-  // cero en silencio, que es la peor forma de equivocarse en una fórmula.
-  const ruleCount = program.ternary === undefined ? program.bindings.length : 1;
+  // cero en silencio, que es la peor forma de equivocarse en una fórmula. Lo mismo
+  // vale para un programa de INSTRUCCIÓN, que también tiene una sola lógica.
+  const ruleCount = program.ternary !== undefined || program.marker !== undefined
+    ? 1 : program.bindings.length;
   const effectiveRules = ruleCount - elimination.decorativeBindings.length;
   const varying = ITEM_CHANNELS.filter((ch) => channelVaries(cells, ch)).length;
-  const hasExpensiveRule = program.ternary === undefined
-    ? program.bindings.some((b) => getOperator(b.op).cost(b.params) >= 5)
-    : getTernary(program.ternary.op).cost >= 5;
+  const hasExpensiveRule = program.ternary !== undefined
+    ? getTernary(program.ternary.op).cost >= 5
+    : program.marker !== undefined
+    ? markerCost(program.marker) >= 5
+    : program.bindings.some((b) => getOperator(b.op).cost(b.params) >= 5);
   const hasConst = program.bindings.some((b) => b.op === 'CONST');
 
   // Dos decisiones de calibración, ambas aprendidas midiendo y no supuestas:

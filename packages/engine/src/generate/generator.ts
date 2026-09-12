@@ -18,6 +18,7 @@ import type { Scene } from '../core/scene.js';
 import { programCost, programRuleCost, programExplainsAll } from '../rules/apply.js';
 import { getOperator } from '../rules/registry.js';
 import { getTernary, ternaryHolds } from '../rules/ternary.js';
+import { describeMarker } from '../rules/marker.js';
 import type { ErrorLabel, RuleProgram } from '../rules/types.js';
 import { getFamily } from '../families/registry.js';
 import { unknownIsInterior, type Family, type FamilyId } from '../families/types.js';
@@ -260,11 +261,15 @@ export function generateFrom(
   }
 
   // ── Derivación: subproducto de la validación, no un texto inventado ───────
+  const unaSola = (text: string): { text: string; eliminates: number[] }[] => [{
+    text,
+    eliminates: elimination.rows.flatMap((row, i) => (row[0] === true ? [i] : [])),
+  }];
+
   const reasons = program.ternary !== undefined
-    ? [{
-        text: `En cada fila, ${getTernary(program.ternary.op).text}.`,
-        eliminates: elimination.rows.flatMap((row, i) => (row[0] === true ? [i] : [])),
-      }]
+    ? unaSola(`En cada fila, ${getTernary(program.ternary.op).text}.`)
+    : program.marker !== undefined
+    ? unaSola(describeMarker(program.marker))
     : program.bindings.map((b, j) => ({
         text: getOperator(b.op).describe(b.params, b.channel, b.selector),
         eliminates: elimination.rows.flatMap((row, i) => (row[j] === true ? [i] : [])),

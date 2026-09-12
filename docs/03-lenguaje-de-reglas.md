@@ -173,7 +173,7 @@ coste(seedScene): 0.5 · nº_items + 0.25 · nº_glifos_distintos
 | O13 | `SET_OP` | binaria | 4 | `∪`, `∩`, `⊕` (XOR), `∖`, complemento sobre slots ocupados |
 | O14 | `PERMUTE_SLOTS` | unaria | 4 | Permutación fija del contenido entre slots |
 | O15 | `NEST` | unaria | 3 | Un elemento pasa a estar contenido en otro |
-| O16 | `MARKER_OP` | unaria | 6 | Un glifo-marcador actúa como **instrucción** sobre el resto |
+| O16 | `MARKER_OP` | ternaria | 6 | Un glifo-marcador actúa como **instrucción** sobre el resto · **implementado** |
 
 ### Precondiciones de glifo: qué canal puede vivir sobre qué figura
 
@@ -319,6 +319,31 @@ sólo después de construir el ítem entero para tirarlo.
 (un símbolo dentro de la casilla ordena, por ejemplo, invertir el color). Es cara en MDL (6)
 porque introduce una indirección semántica, y es el operador que más eleva la dificultad
 percibida con menos complejidad visual. Se reserva para dificultad alta.
+
+**Implementado en la fase 13, y con una corrección medida al enunciado anterior.** No es un
+`RuleOperator`: un operador de regla es `celda[i+1] = f(celda[i])` y su inferencia mira UNA serie
+de UN canal, mientras que aquí el paso depende de otro canal de otro elemento de la misma casilla.
+Es el mismo diagnóstico que llevó a los ternarios a tener interfaz propia (doc 03.4), y la misma
+respuesta: una **tercera clase de hipótesis** en `H`, que compite con las otras dos en la misma
+escala de MDL.
+
+La corrección es sobre la dificultad. Medido sobre 288 ítems con instrucción frente a 407 sin
+ella, en las mismas familias y los mismos niveles pedidos:
+
+| | 6 | 7 | 8 | 9 | 10 |
+|---|---|---|---|---|---|
+| con instrucción | 21 | 145 | 105 | 17 | 0 |
+| sin instrucción | 7 | 120 | 61 | 15 | 84 |
+
+Lo que hace es **subir el suelo, no el techo**: ningún ítem de instrucción baja de 6, y eso es
+justo lo que se quería — no se puede fabricar un `MARKER_OP` fácil ni queriendo. Pero no llega al
+10, y los que sí llegan son programas seriales con tres lógicas. La razón está en la fórmula del
+doc 08.4: una instrucción es UNA lógica efectiva, y el término que más pesa es el recuento.
+
+Conviene no resolver eso subiéndole el coste a mano. Si un ítem de instrucción resulta ser más
+difícil de lo que la fórmula dice, quien tiene que decirlo son los datos: es exactamente la
+pregunta que la calibración IRT de la fase 11 existe para contestar, y ahora tiene un tipo de ítem
+nuevo que medir.
 
 ## 3.5 Catálogo de las 30 reglas del MVP
 

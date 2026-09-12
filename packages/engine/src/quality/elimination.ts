@@ -26,6 +26,7 @@ import { COUNT_SIZE, channelSize, getChannel, isItemChannel, sceneCount, type It
 import { getOperator } from '../rules/registry.js';
 import type { Binding, RuleProgram, TernaryBinding } from '../rules/types.js';
 import { getTernary, ternaryHolds } from '../rules/ternary.js';
+import { applyMarker, subjectsOf, type MarkerBinding } from '../rules/marker.js';
 import { resolveSelector } from '../rules/types.js';
 import type { Item, Scene } from '../core/scene.js';
 import type { Family } from '../families/types.js';
@@ -141,9 +142,54 @@ export function satisfiesTernary(
   return ternaryHolds(getTernary(t.op), a, b, option);
 }
 
+/**
+ * ¿Obedece la opción a la instrucción de la casilla anterior? (O16)
+ *
+ * La orden que manda es la de la casilla ANTERIOR a la incógnita, no la que la
+ * opción lleva dentro: una respuesta no se certifica a sí misma. El marcador de la
+ * opción es enunciado, no respuesta, y por eso todas las opciones llevan el mismo.
+ */
+export function satisfiesMarker(
+  cells: readonly Scene[], family: Family, option: Scene, m: MarkerBinding,
+): boolean {
+  const found = laneToUnknown(family, m.axis);
+  if (found === null || found.at < 1) return false;
+  const from = cells[found.lane[found.at - 1] as number];
+  if (from === undefined) return false;
+
+  const esperado = applyMarker(from, m, found.at, (cells[0] as Scene).layout);
+  if (esperado === null) return false;
+
+  // Se comparan sólo los SUJETOS: el estado del marcador en la casilla incógnita
+  // es dato del enunciado y es idéntico en todas las opciones, así que incluirlo
+  // no distinguiría nada y sí podría enmascarar una diferencia real.
+  const proj = (sc: Scene): string => {
+    const vals: number[] = [];
+    for (const it of subjectsOf(sc, m)) {
+      const v = getChannel(it, m.target);
+      if (v !== null) vals.push(v);
+    }
+    return vals.sort((a, b) => a - b).join(',');
+  };
+  return proj(esperado) === proj(option);
+}
+
 export function buildElimination(
   cells: readonly Scene[], family: Family, options: readonly Scene[], program: RuleProgram,
 ): EliminationMatrix {
+  // Un programa de instrucción tiene UNA lógica, igual que uno ternario, y el
+  // requisito de no-decoración se le aplica igual: si la orden no descarta a nadie,
+  // el ítem se resuelve sin leerla.
+  if (program.marker !== undefined) {
+    const m = program.marker;
+    const mrows = options.map((o) => [!satisfiesMarker(cells, family, o, m)]);
+    return {
+      rows: mrows,
+      fullySatisfying: mrows.flatMap((r, i) => (r[0] === false ? [i] : [])),
+      decorativeBindings: mrows.every((r) => r[0] !== true) ? [0] : [],
+    };
+  }
+
   // Un programa conjuntista tiene UNA lógica, y la columna de la matriz es ella.
   // El requisito de no-decoración sigue aplicándose igual: si no descarta a nadie,
   // el ítem se resuelve sin entenderla.

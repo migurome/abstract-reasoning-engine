@@ -323,6 +323,38 @@ I50 es el que da sentido a mutar el programa en vez de la seed. Sin localidad �
 genoma, cambio pequeño en el comportamiento— partir de un buen ejemplar no aporta nada, y la
 iluminación sería un sorteo más caro que el muestreo directo.
 
+## 11.12b Invariantes de la fase 13
+
+```
+I56  en `missing_middle`, el lado DERECHO también descarta a todos los
+     distractores: la clave es la única que reproduce la casilla siguiente
+I57  el solver recupera la instrucción EXACTA sin ver el ADN, no una
+     cualquiera que también encaje
+I58  cambiar la orden cambia la casilla resultante: la indirección no es
+     decorado
+I59  las cinco opciones llevan el MISMO símbolo
+I60  romper la clave de un ítem de instrucción le quita el veredicto UNIQUE
+```
+
+I56 e I59 son de la clase que más rinde en este proyecto: comprueban que una propiedad **del
+producto** se cumple, no que una función devuelva lo que devuelve.
+
+I56 cierra una asimetría del validador que nadie había mirado. El generador comprueba SIEMPRE
+hacia adelante —la matriz de eliminación pregunta si la opción es lo que la lógica predice desde
+la casilla anterior— y con la incógnita al final eso agota el problema. Con hueco interior no:
+podría haber ítems correctos por la izquierda y ambiguos por la derecha, y serían injustos, porque
+el orden de lectura decidiría quién acierta. La comprobación se hace hacia adelante aunque hable
+del lado derecho —se pone la opción en el hueco y se avanza un paso—, que es lo que permite no
+exigir que los operadores sean invertibles.
+
+I59 impide la pista superficial más grave que este motor puede producir. Si el símbolo de la orden
+cambiara entre opciones, bastaría buscar «el que toca» para acertar sin entender nada. Además
+sería incoherente: el marcador es enunciado, no respuesta.
+
+I57 exige la instrucción EXACTA y no una cualquiera que encaje, y la diferencia importa: si el
+solver leyera otra orden que también explicara el tablero, el ítem tendría dos lecturas y la
+derivación que ve el usuario no sería la que el motor comprobó.
+
 ## 11.13 Calibración psicométrica (`packages/psych`)
 
 Un estimador estadístico no se comprueba como una función normal: no hay una salida correcta que

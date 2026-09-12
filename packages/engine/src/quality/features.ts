@@ -83,6 +83,14 @@ export const FEATURE_NAMES: readonly string[] = [
   'ejes_usados',
   'canal_biaxial',
   'es_ternario',
+  // Tres columnas para la instrucción (O16). Hacen falta las tres porque la
+  // indirección no se parece a nada más del vector: `es_marcador` la señala,
+  // `ordenes_del_marcador` distingue dos órdenes de tres —que es lo que cambia su
+  // coste— y `variedad_de_ordenes` cuenta cuántas órdenes DISTINTAS llegan a
+  // aparecer en el tablero, que no es lo mismo y es lo que se lee.
+  'es_marcador',
+  'ordenes_del_marcador',
+  'variedad_de_ordenes',
   'ranuras_del_layout',
   'elementos_por_celda',
   ...OPERATORS.map((o) => `op:${o}`),
@@ -95,6 +103,7 @@ export const FEATURE_NAMES: readonly string[] = [
 export function featuresOf(x: FeatureInput): number[] {
   const bindings = x.program.bindings;
   const ternary = x.program.ternary;
+  const marker = x.program.marker;
   const layout = x.program.seedScene.layout;
 
   const ejes = new Set(bindings.map((b) => b.axis));
@@ -143,6 +152,9 @@ export function featuresOf(x: FeatureInput): number[] {
     ejes.size,
     biaxial,
     ternary === undefined ? 0 : 1,
+    marker === undefined ? 0 : 1,
+    marker === undefined ? 0 : marker.states.length,
+    marker === undefined ? 0 : new Set(marker.signals).size,
     slotCount(layout),
     elementos,
     ...OPERATORS.map((o) => opCount.get(o) ?? 0),

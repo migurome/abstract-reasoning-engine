@@ -31,7 +31,8 @@ import type { Family } from '../families/types.js';
 export type MutationKind =
   | 'delta' | 'boundary' | 'values' | 'operator' | 'channel'
   | 'axis' | 'seed-value' | 'add-rule' | 'drop-rule'
-  | 'ternary-op' | 'ternary-cell';
+  | 'ternary-op' | 'ternary-cell'
+  | 'marker-step' | 'marker-signals' | 'marker-target';
 
 export interface Mutation {
   readonly program: RuleProgram;
@@ -175,9 +176,64 @@ function mutateTernary(program: RuleProgram, rng: Rng, family: Family): Mutation
   return { program: { ...program, ternary: { ...t, freeCells: cells } }, kind: 'ternary-cell' };
 }
 
+/**
+ * Mutaciones de un programa de INSTRUCCIÓN: la orden, su efecto o la secuencia.
+ *
+ * Sin esto, un ejemplar de marcador entraba en el archivo y se quedaba estéril:
+ * `mutateSerial` mira `bindings`, que en estos programas está vacío, y devolvía
+ * `null` siempre. El presupuesto que la iluminación gastaba en sus descendientes se
+ * perdía entero y el tramo alto del mapa se quedaba sin explorar — se vio en I52,
+ * que pasó de entregar 40 tipos distintos a 26 en cuanto aparecieron marcadores.
+ */
+function mutateMarker(program: RuleProgram, rng: Rng): Mutation | null {
+  const m = program.marker;
+  if (m === undefined) return null;
+
+  switch (rng.pick(['marker-step', 'marker-signals', 'marker-target'] as const)) {
+    case 'marker-step': {
+      // El paso más pequeño: la misma indirección, otro efecto. Dos órdenes no
+      // pueden acabar haciendo lo mismo, o deja de haber indirección que descubrir.
+      const k = rng.int(m.steps.length);
+      const cur = m.steps[k] as number;
+      const next = cur + rng.pick([1, -1, 2, -2]);
+      if (next === 0 || m.steps.some((s, j) => j !== k && s === next)) return null;
+      const steps = m.steps.map((s, j) => (j === k ? next : s));
+      return { program: { ...program, marker: { ...m, steps } }, kind: 'marker-step' };
+    }
+
+    case 'marker-signals': {
+      // Otra secuencia de órdenes con las mismas reglas: pariente reconocible, y
+      // suele caer en otra celda del mapa porque el recorrido cambia entero.
+      const i = rng.int(m.signals.length);
+      const alt = rng.int(m.states.length);
+      if (alt === m.signals[i]) return null;
+      const signals = m.signals.map((s, j) => (j === i ? alt : s));
+      // Todas las órdenes tienen que seguir apareciendo entre las que gobiernan.
+      if (new Set(signals.slice(0, signals.length - 1)).size !== m.states.length) return null;
+      return { program: { ...program, marker: { ...m, signals } }, kind: 'marker-signals' };
+    }
+
+    case 'marker-target': {
+      // Salto grande: la misma orden mandando sobre otro atributo. Muchas veces se
+      // rechazará por desbordar el retículo, y está bien: filtrar aquí duplicaría
+      // las puertas.
+      const alt = (['tone', 'fill', 'size', 'rot'] as const)
+        .filter((c) => c !== m.target && c !== m.signal);
+      if (alt.length === 0) return null;
+      return {
+        program: { ...program, marker: { ...m, target: rng.pick(alt) } },
+        kind: 'marker-target',
+      };
+    }
+
+    default:
+      return null;
+  }
+}
+
 /** Un vecino del programa, o `null` si la mutación sorteada no era aplicable. */
 export function mutate(program: RuleProgram, rng: Rng, family: Family): Mutation | null {
-  return program.ternary === undefined
-    ? mutateSerial(program, rng, family)
-    : mutateTernary(program, rng, family);
+  if (program.ternary !== undefined) return mutateTernary(program, rng, family);
+  if (program.marker !== undefined) return mutateMarker(program, rng);
+  return mutateSerial(program, rng, family);
 }

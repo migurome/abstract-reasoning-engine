@@ -10,6 +10,7 @@
 
 import type { Channel, ItemChannel } from '../core/channels.js';
 import type { TernaryOperatorId } from './ternary.js';
+import type { MarkerBinding } from './marker.js';
 import type { Layout, Scene } from '../core/scene.js';
 import type { Result } from '../core/result.js';
 import type { Rng } from '../core/rng.js';
@@ -81,16 +82,32 @@ export interface TernaryBinding {
 /**
  * El ADN de un ejercicio.
  *
- * Un programa es SERIAL (bindings) o CONJUNTISTA (ternary), nunca las dos cosas.
- * No es una limitación de implementación sino de legibilidad del ejercicio: si la
- * presencia de los elementos sigue un XOR y además su tono progresa, hay dos
- * lógicas de naturaleza distinta compitiendo por la atención, y el ítem deja de
- * medir razonamiento para medir resistencia al ruido.
+ * Un programa es SERIAL (bindings), CONJUNTISTA (ternary) o de INSTRUCCIÓN
+ * (marker), nunca dos a la vez. No es una limitación de implementación sino de
+ * legibilidad del ejercicio: si la presencia de los elementos sigue un XOR y además
+ * su tono progresa, hay dos lógicas de naturaleza distinta compitiendo por la
+ * atención, y el ítem deja de medir razonamiento para medir resistencia al ruido.
  */
 export interface RuleProgram {
   readonly seedScene: Scene;
   readonly bindings: readonly Binding[];
   readonly ternary?: TernaryBinding;
+  /**
+   * Una INSTRUCCIÓN: un símbolo de la casilla dice qué le pasa al resto (O16).
+   *
+   * Tercera y última clase de programa, excluyente con las otras dos por el mismo
+   * motivo de legibilidad: si además de obedecer al marcador la figura siguiera una
+   * progresión propia, habría dos lógicas de naturaleza distinta compitiendo por la
+   * atención y el ítem mediría resistencia al ruido.
+   */
+  readonly marker?: MarkerBinding;
+}
+
+/** Qué clase de programa es éste. Las tres son excluyentes. */
+export function programKindOf(p: RuleProgram): 'serial' | 'ternary' | 'marker' {
+  if (p.ternary !== undefined) return 'ternary';
+  if (p.marker !== undefined) return 'marker';
+  return 'serial';
 }
 
 export interface Ctx {

@@ -171,11 +171,19 @@ del generador que describe el doc 03 (canales biaxiales), la correlación en mat
 Vale la pena señalar lo que este episodio dice del método: el defecto no se encontró leyendo
 código, sino midiendo. Un número que sale 0,0 en las diez condiciones no es ruido.
 
-### Dos clases de hipótesis en `H`
+### Tres clases de hipótesis en `H`
 
-Desde la fase 7, `H` contiene hipótesis **seriales** (un canal sigue una regla a lo largo de un
-eje) y **conjuntistas** (las posiciones ocupadas de la tercera celda son función de las dos
-primeras). El solver prueba las dos y se queda con la más barata.
+`H` contiene hipótesis **seriales** (un canal sigue una regla a lo largo de un eje, desde la fase
+1), **conjuntistas** (las posiciones ocupadas de la tercera celda son función de las dos primeras,
+fase 7) y **de instrucción** (un símbolo de la casilla dice qué le pasa al resto, fase 13). El
+solver prueba las tres y se queda con la más barata.
+
+La tercera se lee quitando el marcador del tablero y leyendo lo demás como siempre, saltando el
+canal que la orden gobierna. Quitarlo no es una comodidad: la secuencia de órdenes es arbitraria
+por diseño, así que ningún operador la explica, y dejarla dentro haría fracasar la lectura entera
+de un tablero perfectamente legible. Y que compita en la misma escala evita el fallo simétrico —
+un tablero con marcador cuyo canal gobernado además admita una progresión simple no es un ejercicio
+de instrucción, es uno fácil disfrazado, y sólo se detecta comparando las dos lecturas.
 
 No es una comodidad de implementación: es lo que hace que la comprobación de unicidad siga
 significando algo. Un tablero conjuntista que además admitiera una lectura serial barata sería

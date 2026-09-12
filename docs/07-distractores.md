@@ -45,6 +45,37 @@ M9 merece mención aparte: es la mutación con mayor poder discriminativo observ
 este tipo. Un candidato con prisa aplica la progresión lineal. Por eso `ACCEL_PROG` es un
 operador valioso pese a su coste MDL alto.
 
+### Mutaciones de las familias posteriores
+
+Las once de arriba son de programa SERIAL. Las otras dos clases de programa tienen las suyas,
+porque sus errores son otros: no hay parámetros que perturbar en una relación conjuntista ni regla
+que omitir en una instrucción.
+
+| # | Mutación | Etiqueta | Descripción |
+|---|---|---|---|
+| M12-M16 | conjuntistas | `SET_WRONG_OP`, `SET_OPERANDS_SWAPPED`, `CELL_COPIED`, `WRONG_SELECTOR`, `WRONG_AXIS` | Ver doc 04, F6 |
+| M17 | **Lado equivocado** | `WRONG_AXIS` | Con hueco interior: tomar el vecino DERECHO y aplicarle la lógica hacia adelante, cuando lo que toca es deshacerla hacia atrás |
+| M18 | **Orden contraria** | `RULE_INVERTED` | Se ve que hay una instrucción y se lee al revés |
+| M19 | **Orden de la casilla que falta** | `PHASE_OFF_BY_ONE` | Obedecer al símbolo del hueco en vez de al de la casilla anterior |
+| M20 | **Magnitud de la orden** | `RULE_MAGNITUDE` | La dirección buena, la cantidad mala |
+| M21 | **Desobediencia** | `LAST_CELL_REPEATED`, `CELL_COPIED` | La figura se queda como estaba, o toma el valor de otra casilla |
+| M22 | **Canal equivocado** | `CHANNEL_SWAPPED` | Se entiende que el símbolo manda, pero no sobre qué |
+
+M17 es la razón de que `missing_middle` no sea `series` con el hueco movido: es un error que sólo
+puede cometerse cuando hay casillas a los dos lados, y da un diagnóstico que la familia insignia
+no puede dar.
+
+**Todas las opciones de un ítem de instrucción llevan el MISMO símbolo, y no es un detalle.** Se
+consigue construyendo cada distractor como un desplazamiento del canal gobernado a partir de la
+clave: si la clave vale `v + paso_correcto`, quien aplica `paso_equivocado` obtiene exactamente
+`clave + (equivocado − correcto)`. Si el símbolo cambiara entre opciones bastaría buscar «el que
+toca» para acertar sin entender nada — y además sería incoherente, porque el marcador es
+enunciado, no respuesta. Lo fija I59.
+
+M22 no estaba en el plan y hubo que añadirla al medir: en un retículo pequeño los desplazamientos
+disponibles colapsan entre sí al deduplicar, y sin una cuarta etiqueta distinta el rechazo
+`NOT_ENOUGH_DISTRACTORS` se llevaba más de un tercio de estos ítems.
+
 ## 7.3 Algoritmo de selección
 
 Generar mutaciones es fácil; **elegir el conjunto de 4** es el problema real, y es un problema de
@@ -132,6 +163,19 @@ la probabilidad de acierto por azar del 20 % al 25 %).
 
 Esta comprobación es barata, puramente estadística y determinista, y es la que más eleva la
 calidad percibida por unidad de esfuerzo de implementación.
+
+**Con una excepción que hay que declarar, y que se ha ampliado dos veces.** Un rasgo deja de ser
+superficial cuando la lógica del ejercicio lo GOBIERNA: si la regla es «la tercera casilla tiene
+tantos elementos como las dos primeras juntas», contar no es un atajo, es resolver el ejercicio.
+La primera versión eximía los rasgos de conteo en las familias aritméticas; la fase 13 tuvo que
+eximir además **el rasgo que una instrucción determina**, porque sus distractores desplazan
+justamente el canal gobernado y las cinco opciones —clave incluida— salían singletons. Sin eso,
+`SINGLETON_KEY` se llevaba el 40 % de los intentos acusando a la lógica de ser una pista, que es
+literalmente el fallo que este mecanismo existe para no cometer.
+
+La exención es estrecha a propósito: sólo el canal gobernado, y sólo los rasgos que ese canal
+determina por completo. Todo lo demás sigue vigilado. Una exención amplia convertiría la puerta
+en un adorno.
 
 ## 7.6 Valor de los datos que genera
 

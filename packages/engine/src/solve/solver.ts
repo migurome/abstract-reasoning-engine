@@ -31,6 +31,7 @@ import type { Axis } from '../rules/types.js';
 import type { Family } from '../families/types.js';
 import { buildTracks, trackSeries } from './tracks.js';
 import { ternaryHolds, ternaryOperators, type TernaryOperator } from '../rules/ternary.js';
+import { inferMarkers, markerCost, withoutMarker } from '../rules/marker.js';
 
 export interface ChannelExplanation {
   readonly channel: ItemChannel | 'count';
@@ -69,7 +70,7 @@ export interface OptionExplanation {
    * Qué clase de hipótesis explica el tablero. Importa fuera del MDL: la
    * correspondencia entre elementos sólo es un requisito de la lectura serial.
    */
-  readonly mode: 'serial' | 'ternary';
+  readonly mode: 'serial' | 'ternary' | 'marker';
 }
 
 /** Coste de selector cuando cada traza necesita su propia regla (doc 03.3). */
@@ -382,21 +383,74 @@ function explainTernaryReading(
 }
 
 /**
+ * Lectura por INSTRUCCIÓN: un símbolo de la casilla dice qué le pasa al resto (O16).
+ *
+ * Se cobra la indirección y se lee el tablero SIN EL MARCADOR para todo lo demás,
+ * saltando el canal que la orden gobierna. Quitar el marcador antes de la lectura
+ * serial no es una comodidad: su secuencia de estados es arbitraria por diseño, así
+ * que ningún operador la explica y dejarlo dentro haría fracasar la lectura entera
+ * de un tablero perfectamente legible.
+ *
+ * Que la instrucción compita en la misma escala que las otras dos clases es lo que
+ * impide el fallo simétrico: un tablero con marcador cuyo canal gobernado además
+ * admita una progresión simple NO es un ejercicio de instrucción, es uno fácil
+ * disfrazado, y sólo se detecta si las dos lecturas se comparan.
+ */
+function explainMarkerReading(
+  cells: readonly Scene[], family: Family, layout: Layout,
+): OptionExplanation | null {
+  let best: OptionExplanation | null = null;
+
+  for (const axis of family.axes) {
+    const lanes = family.lanes(axis);
+    if (lanes.length === 0) continue;
+
+    for (const b of inferMarkers(cells, lanes, layout)) {
+      const desnudo = cells.map((c) => withoutMarker(c, b));
+      const rest = explainSerial(desnudo, family, layout, new Set([b.target]));
+      if (!rest.explainable) continue;
+
+      const cost = markerCost(b);
+      const entry: ChannelExplanation = {
+        channel: b.target, axis, opId: 'MARKER_OP',
+        params: { signal: b.signal, states: b.states, steps: b.steps },
+        cost, shared: true,
+      };
+      const total = rest.cost + cost;
+      if (best !== null && best.cost <= total) continue;
+
+      best = {
+        explainable: true,
+        cost: total,
+        // La instrucción es siempre la parte activa: es justo lo que hay que
+        // descubrir, y nunca es fondo.
+        activeCost: rest.activeCost + cost,
+        channels: [entry, ...rest.channels],
+        mode: 'marker',
+      };
+    }
+  }
+  return best;
+}
+
+/**
  * ¿Es defendible este tablero completo? ¿A qué coste MDL?
  *
- * `H` contiene ahora dos clases de hipótesis —seriales y conjuntistas— y el solver
- * prueba las dos y se queda con la más barata. Eso no es una comodidad de
- * implementación: es lo que hace que la comprobación de unicidad siga significando
- * algo. Un tablero conjuntista que además admitiera una lectura serial barata sería
- * ambiguo, y sólo se detecta si ambas lecturas compiten en la misma escala.
+ * `H` contiene tres clases de hipótesis —seriales, conjuntistas y de instrucción— y
+ * el solver las prueba todas y se queda con la más barata. Eso no es una comodidad
+ * de implementación: es lo que hace que la comprobación de unicidad siga
+ * significando algo. Un tablero conjuntista que además admitiera una lectura serial
+ * barata sería ambiguo, y sólo se detecta si compiten en la misma escala.
  */
 export function explainBoard(cells: readonly Scene[], family: Family, layout: Layout): OptionExplanation {
-  const serial = explainSerial(cells, family, layout);
-  const ternary = explainTernaryReading(cells, family, layout);
+  const candidates = [
+    explainSerial(cells, family, layout),
+    explainTernaryReading(cells, family, layout),
+    explainMarkerReading(cells, family, layout),
+  ].filter((e): e is OptionExplanation => e !== null && e.explainable);
 
-  if (ternary === null) return serial;
-  if (!serial.explainable) return ternary;
-  return ternary.cost < serial.cost ? ternary : serial;
+  if (candidates.length === 0) return explainSerial(cells, family, layout);
+  return candidates.reduce((a, b) => (b.cost < a.cost ? b : a));
 }
 
 export type Verdict = 'UNIQUE' | 'AMBIGUOUS' | 'UNSOLVABLE' | 'KEY_NOT_SIMPLEST';
@@ -444,7 +498,7 @@ export function solveBoard(
    * único: era el rechazo dominante de la familia.
    */
   let perceptuallyAmbiguous = false;
-  if (explanations[keyIndex]?.mode !== 'ternary') {
+  if (explanations[keyIndex]?.mode === 'serial') {
     for (const axis of family.axes) {
       for (const lane of family.lanes(axis)) {
         const known = lane.filter((i) => i !== family.unknownIndex).map((i) => cells[i] as Scene);

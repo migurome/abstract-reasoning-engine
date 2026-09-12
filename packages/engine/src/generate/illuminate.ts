@@ -50,8 +50,17 @@ export interface Descriptor {
 }
 
 export function describe(e: Exercise): Descriptor {
+  // La firma tiene que distinguir un programa de otro, y cada clase de programa la
+  // lleva en un sitio. Sin la rama del marcador, `bindings` está vacío y TODOS los
+  // ejercicios de instrucción compartían la firma `''`: caían en la misma celda del
+  // mapa, el archivo dejaba de verlos como tipos distintos y la iluminación
+  // entregaba 26 tipos donde el muestreo entregaba 27. Lo cazó I52, que es
+  // exactamente para lo que está.
+  const m = e.program.marker;
   const signature = e.program.ternary !== undefined
     ? `${e.program.ternary.op}`
+    : m !== undefined
+    ? `MARKER:${m.signal}>${m.target}x${m.states.length}`
     : e.program.bindings.map((b) => `${b.op}:${String(b.channel)}`).sort().join('+');
 
   return {

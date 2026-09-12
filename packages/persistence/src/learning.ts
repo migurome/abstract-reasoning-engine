@@ -83,8 +83,31 @@ export function runColdStart(
     };
   }
 
-  const X = train.map((r) => JSON.parse(r['features'] as string) as number[]);
-  const y = train.map((r) => Number(r['b']));
+  // Sólo las filas cuyo vector tiene la longitud de HOY.
+  //
+  // Las características se guardan como JSON al generar el ítem, así que al añadir
+  // una columna —la fase 13 añadió tres, para las instrucciones— el banco queda con
+  // filas de dos longitudes distintas. La matriz de diseño saldría dentada y el
+  // ajuste devolvería números sin avisar de nada, que es la peor forma de fallar
+  // que tiene un modelo. Las filas viejas se ignoran hasta que se regeneren; si
+  // quedan pocas, el trabajo lo dice y no entrena.
+  const esperado = opts.featureNames.length;
+  const usables = train
+    .map((r) => ({ x: JSON.parse(r['features'] as string) as number[], b: Number(r['b']) }))
+    .filter((r) => r.x.length === esperado);
+
+  const obsoletas = train.length - usables.length;
+  if (usables.length < minTrain) {
+    return {
+      ran: false,
+      reason: `hacen falta al menos ${minTrain} ítems calibrados con ${esperado} columnas y hay `
+        + `${usables.length}${obsoletas > 0 ? ` (${obsoletas} con un vector de otra versión)` : ''}`,
+      ...vacio,
+    };
+  }
+
+  const X = usables.map((r) => r.x);
+  const y = usables.map((r) => r.b);
   const report = fitBest(X, y, opts.priorColumn);
 
   if (report.model === null) {
@@ -101,7 +124,7 @@ export function runColdStart(
       ran: true,
       reason: `el modelo (${report.cvRmse.toFixed(3)}) no mejora a la fórmula estructural `
         + `(${report.baselineRmse.toFixed(3)}): no se escriben predicciones`,
-      nTrain: train.length,
+      nTrain: usables.length,
       nPredicted: 0,
       report,
       topFeatures: importance,
@@ -125,7 +148,7 @@ export function runColdStart(
         n_train, n_predicted, model, cv_rmse, baseline_rmse, worth_it, duration_ms, created_at
       ) VALUES (?,?,?,?,?,?,?,?)
     `).run(
-      train.length, pending.length, report.model.kind,
+      usables.length, pending.length, report.model.kind,
       report.cvRmse, report.baselineRmse, 1, Date.now() - t0, now(),
     );
     runId = Number((d.prepare('SELECT last_insert_rowid() AS id').get() as Record<string, unknown>)['id']);
@@ -146,7 +169,7 @@ export function runColdStart(
 
   return {
     ran: true,
-    nTrain: train.length,
+    nTrain: usables.length,
     nPredicted: apply ? pending.length : 0,
     report,
     topFeatures: importance,

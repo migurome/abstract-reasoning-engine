@@ -370,9 +370,43 @@ errores desigualmente tentadores. Lo que distingue una segunda lectura válida n
 elige la opción sino quién: al distractor tentador lo eligen los débiles. La dominancia pasó a ser
 aviso para revisión humana; la retirada la deciden las correlaciones con la habilidad. P17 lo fija.
 
+### Fase 13 · Hueco interior, instrucciones y el intruso
+
+En curso. Dos de los cuatro puntos hechos, y los dos han sacado a la luz defectos anteriores, que
+es lo que suele pasar cuando se estira una abstracción.
+
+**`missing_middle`** (doc 04, F2). `[C1][C2][?][C4][C5]`. El plan daba por hecho que obligaría a
+hacer invertibles los operadores; no hace falta, porque el tablero se construye entero hacia
+adelante y luego se TAPA una casilla. La bidireccionalidad es una propiedad del resultado y se
+mide (I56): sobre 171 ejercicios, las 171 claves reproducen la casilla de la derecha y ningún
+distractor lo consigue. Aceptación 42,0 %.
+
+Lo que encontró de paso, y vale más que la familia: **dos hipótesis del solver que no podían ser
+falsas** (doc 06.2). Reentrar por el extremo opuesto en un retículo que no es un ciclo, y
+`DISTRIBUTE` sobre un carril único, donde el conjunto de valores se lee del propio carril que se
+está explicando. Llevaban ahí desde la fase 2 y ninguna familia anterior las activaba. Corregidas:
+`series` pasa del 33,0 % al 38,0 % de aceptación sin tocar un umbral.
+
+**`MARKER_OP`** (doc 03, O16). Tercera clase de hipótesis en `H`, con interfaz propia por el mismo
+motivo que los ternarios. Medido, hace lo que el doc prometía a medias: **sube el suelo y no el
+techo**. Ningún ítem con instrucción baja de 6, que es exactamente lo que se quería —no se puede
+fabricar uno fácil ni queriendo—, pero no llega al 10; los que llegan son seriales de tres
+lógicas. No se corrige subiéndole el coste a mano: si resulta ser más difícil de lo que la fórmula
+dice, eso lo tienen que decir los datos, y es justo la pregunta que la calibración de la fase 11
+existe para contestar.
+
+**Ítems de dificultad extrema.** Medido sobre 4.067 ejercicios de las siete familias: el 9,8 %
+alcanza dificultad ≥ 9, y `series`, `missing_middle`, `grid2x2`, `grid3x3` y `analogy` llegan al
+10. La correlación entre dificultad pedida y medida se mantiene por encima del objetivo de 0,70
+en seis familias (0,71–0,87) **y no en `countgrid`, que da 0,53**: sólo produce niveles 6 y 8, y
+su estrechez ya estaba documentada (doc 04) como consecuencia de tener dos operadores y una banda
+de dificultad de dos niveles. Es un indicador del doc 12.5 sin cumplir, y conviene que se lea así
+y no como un detalle.
+
+Pendiente: `odd_one_out`.
+
 | Fase | Contenido |
 |---|---|
-| 13 | `missing_middle`, `odd_one_out`, `MARKER_OP`; ítems de dificultad extrema |
 | 14 | Celdas vacías del archivo como diagnóstico del catálogo de reglas (doc 10.3) |
 
 ## 12.6 Repaso de errores (posterior a la fase 12)
