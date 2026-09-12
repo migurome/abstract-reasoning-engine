@@ -62,7 +62,7 @@ comprobar que las puertas siguen cazándolos. Lo están.
 ```bash
 npm install
 npm run dev                # aplicación web en http://localhost:3000
-npm test                   # motor + frontera web (88 tests)
+npm test                   # motor + psicometría + frontera web (118 tests)
 npm run typecheck          # motor + aplicación web
 npm run build              # build de producción
 
@@ -70,13 +70,17 @@ npm run demo               # genera out/demo.html: banco estático de las 6 fami
                            # sembrado por iluminación igual que la aplicación
 npm run calib              # mide el control de la dificultad, por familia
 npm run inspect            # vuelca ejercicios en texto
+
+npm run irt                # calibra el banco real por IRT (informe; `-- apply` escribe)
+npm run cohorte            # simula una cohorte y recorre el ciclo entero: selección
+                           # adaptativa, intentos, Elo, calibración, cuarentena
 ```
 
 La aplicación tiene tres vistas:
 
 | Ruta | Qué hace |
 |---|---|
-| `/practice` | Resolver, con cronómetro y explicación al responder. Los ejercicios se sirven por proximidad de Elo. |
+| `/practice` | Resolver, con cronómetro y explicación al responder. Los ejercicios se sirven por máxima información de Fisher, con una fracción reservada a explorar lo menos servido. |
 | `/admin` | Cola de revisión ordenada por calidad ascendente: lo más sospechoso primero. ADN, derivación, estadísticos de ítem y veredicto humano. |
 | `/studio` | Laboratorio: fija una seed y ve el ejercicio, su validación completa y, si se rechaza, el motivo. **Genera en el navegador**, con el mismo motor que el servidor. |
 
@@ -95,6 +99,11 @@ packages/engine     TypeScript puro, CERO dependencias, determinista
   quality/  matriz de eliminación · anti-pistas · métricas · puntuaciones
   families/ carriles, geometría del tablero y construcción por familia
   generate/ muestreo · mutación · iluminación (MAP-Elites) · orquestación
+packages/psych      psicometría, CERO dependencias
+  model       IRT 2PL con suelo de azar fijo · el puente exacto con la escala Elo
+  calibrate   máxima verosimilitud marginal (EM de Bock-Aitkin)
+  surveillance  r_pbis, atractores, suelo empírico · cuarentena por puntuación z
+  select      máxima información de Fisher + exploración de lo poco servido
 packages/render     escena -> SVG (única capa con coma flotante)
 ```
 

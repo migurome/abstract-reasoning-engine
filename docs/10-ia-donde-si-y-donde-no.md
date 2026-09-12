@@ -74,6 +74,21 @@ exploración a costa de usuarios reales. **Un bandit contextual sí tiene hueco*
 pregunta distinta: equilibrar explotación (el ítem informativo) y exploración (calibrar ítems
 nuevos). Eso es un problema de bandits, no de RL secuencial.
 
+**Implementado en la fase 11.** Dos cosas que sólo se vieron al medirlo:
+
+La primera, que un ítem sin calibrar no necesita su propia rama. Es un 2PL con `a = 1` y `b`
+leído de su Elo, porque Elo *es* Rasch y Rasch *es* 2PL con la pendiente fijada. El banco entero,
+recién generado y veterano, se ordena con la misma fórmula.
+
+La segunda, que la exploración no era opcional. Sin ella, sobre una cohorte simulada de 900
+usuarios y 23.400 respuestas **se sirvieron 48 de los 86 ítems del banco**, y el ítem con doble
+solución que se había inyectado a propósito recibió 5 respuestas: la vigilancia no pudo ni
+mirarlo. Lo grave no es la cobertura sino a quién le toca quedarse fuera — **un ítem corrupto se
+esconde solo**. Como los usuarios buenos lo fallan, su Elo sube, parece durísimo y deja de
+parecerse a la habilidad de nadie. Reservando el 15 % de las entregas para lo menos observado se
+sirvieron los 86, el ítem defectuoso llegó a 74 respuestas y se retiró con z = 4,4. Es el bandit
+de este párrafo, en su forma más simple, y sin él la vigilancia del doc 08.5 es decorativa.
+
 ### Explicaciones en lenguaje natural → **plantillas; LLM opcional para pulir**
 
 La derivación ya contiene la prueba. Las plantillas la convierten en texto correcto por

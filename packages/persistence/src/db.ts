@@ -11,6 +11,11 @@
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
+import {
+  ELO_PER_LOGIT, eloToLogits, pickMostInformative, rankByInformation,
+  type Candidate, type ItemParams,
+  type ObservedAttempt as PsychAttempt, type Response as PsychResponse,
+} from '@are/psych';
 import { SCHEMA_SQL } from './schema.js';
 
 export interface StoredExercise {
@@ -188,34 +193,173 @@ export function countExercises(d: DatabaseSync, familyId?: string): number {
 }
 
 /**
- * Selección adaptativa (doc 10.2): el ítem más informativo para una habilidad `theta`
- * es el de dificultad más próxima. Con un modelo IRT sería el máximo de la
- * información de Fisher; con Elo, su equivalente es |elo - theta| mínimo.
- * No hace falta aprendizaje por refuerzo para esto: es una fórmula cerrada.
+ * Selección adaptativa por MÁXIMA INFORMACIÓN DE FISHER (doc 10.2, fase 11).
  *
- * `exclude` evita reexponer ítems ya vistos en la sesión (riesgo R9).
+ * Antes se elegía por `|elo − θ|` mínimo, que es la respuesta correcta mientras
+ * todos los ítems discriminen igual. En cuanto se estima `a`, deja de serlo: un
+ * ítem de pendiente alta algo desviado del blanco informa más que uno plano justo
+ * encima. La regla vieja no podía ver esa diferencia porque no tenía dónde
+ * guardarla; ahora `item_irt` la guarda.
+ *
+ * Se hace en dos pasos, y el primero existe por una razón de escala, no de
+ * conveniencia. La información de Fisher no es monótona en ninguna columna, así
+ * que no hay índice que la ordene: calcularla en SQL obligaría a recorrer el
+ * banco entero en cada entrega. El primer paso usa el índice para traerse una
+ * VENTANA de candidatos por cercanía de dificultad —que sí es indexable y es una
+ * buena aproximación de por dónde anda el máximo— y el segundo los ordena bien.
+ *
+ * Un ítem sin calibrar no toma otro camino: entra como un 2PL con `a = 1` y `b`
+ * leído de su Elo. Elo es Rasch, y Rasch es 2PL con la pendiente fijada.
  */
+
+/** Cuántos candidatos trae la ventana por cada ítem pedido. */
+const WINDOW_FACTOR = 40;
+
 /**
- * El ítem más informativo es el de dificultad más cercana a la habilidad estimada.
+ * Cuántos de los mejores entran en el sorteo (método «randomesque»).
  *
- * El desempate es ALEATORIO a propósito. Sin él, el orden lo fijaba SQLite y era
- * idéntico para dos usuarios con la misma habilidad; peor aún, los ítems con el
- * mismo Elo se servían siempre en el mismo orden, así que unos acumulaban todos
- * los intentos y otros no recibían ninguno — y un ítem que nunca se sirve nunca
- * corrige su Elo inicial.
+ * Sin sorteo, los ítems de discriminación alta cerca de la habilidad media se
+ * servirían a todo el mundo y el resto no se serviría nunca. Eso es el riesgo R9
+ * en la entrega, y además se muerde la cola: un ítem que no se sirve no acumula
+ * respuestas, no se calibra, conserva `a = 1` y nunca compite.
  */
+const TOP_M = 5;
+
+/**
+ * Fracción de entregas dedicadas a EXPLORAR en vez de a medir.
+ *
+ * Medido sobre una cohorte simulada de 900 usuarios y 23.400 respuestas, sin esto
+ * se servían 48 de los 86 ítems del banco: la mitad no se entregó nunca. Y lo
+ * grave no era la cobertura sino a quién le tocaba quedarse fuera. Un ítem con
+ * doble solución recibió 5 respuestas de 23.400, así que la vigilancia no pudo
+ * juzgarlo — y lo que lo apartó fue precisamente su defecto: como los usuarios
+ * buenos lo fallan, su Elo sube, parece durísimo, y deja de parecerse a la
+ * habilidad de nadie. El ítem corrupto se esconde solo.
+ *
+ * Es el problema de bandits que el doc 10.2 dejó apuntado: explotar (servir lo
+ * informativo) contra explorar (acumular datos donde no los hay). La solución
+ * estándar es reservar una fracción de las entregas para lo menos observado, y es
+ * barata: cuesta algo de precisión en unas pocas entregas y es lo único que hace
+ * que la vigilancia tenga de qué hablar.
+ */
+const EXPLORE_RATE = 0.15;
+
+/** Respuestas a partir de las cuales un ítem ya no necesita que se le explore. */
+const CALIBRATION_TARGET = 250;
+
+/** Una entrega de exploración: el ítem menos observado que quede disponible. */
+function pickUnderExposed(
+  d: DatabaseSync, exclude: readonly string[],
+): Record<string, unknown> | null {
+  const placeholders = exclude.map(() => '?').join(',');
+  const r = d.prepare(`
+    SELECT e.*, i.a AS irt_a, i.b AS irt_b, i.c AS irt_c
+    FROM exercises e
+    LEFT JOIN item_irt i ON i.exercise_id = e.id
+    WHERE e.status = 'published' AND e.elo_n < ?
+      ${exclude.length > 0 ? `AND e.id NOT IN (${placeholders})` : ''}
+    ORDER BY e.elo_n ASC, RANDOM()
+    LIMIT 1
+  `).get(CALIBRATION_TARGET, ...exclude);
+  return r === undefined ? null : (r as Record<string, unknown>);
+}
+
+function toCandidate(r: Record<string, unknown>): Candidate {
+  const a = r['irt_a'];
+  return {
+    id: r['id'] as string,
+    elo: Number(r['elo']),
+    params: a === null || a === undefined
+      ? null
+      : { a: Number(a), b: Number(r['irt_b']), c: Number(r['irt_c']) },
+  };
+}
+
 export function pickForAbility(
   d: DatabaseSync, theta: number, exclude: readonly string[], limit = 1,
 ): StoredExercise[] {
+  const window = Math.max(limit * WINDOW_FACTOR, 20);
+  // La habilidad se guarda en escala Elo; el modelo trabaja en logits.
+  const thetaLogits = eloToLogits(theta);
+
+  const out: StoredExercise[] = [];
+  const taken = [...exclude];
+
+  for (let i = 0; i < limit; i++) {
+    if (Math.random() < EXPLORE_RATE) {
+      const row = pickUnderExposed(d, taken);
+      if (row !== null) {
+        out.push(rowToExercise(row));
+        taken.push(row['id'] as string);
+        continue;
+      }
+      // Sin ítems poco observados, la exploración no tiene nada que aportar y la
+      // entrega se decide como cualquier otra.
+    }
+
+    const placeholders = taken.map(() => '?').join(',');
+    const rows = d.prepare(`
+      SELECT e.*, i.a AS irt_a, i.b AS irt_b, i.c AS irt_c
+      FROM exercises e
+      LEFT JOIN item_irt i ON i.exercise_id = e.id
+      WHERE e.status = 'published'
+        ${taken.length > 0 ? `AND e.id NOT IN (${placeholders})` : ''}
+      ORDER BY abs(COALESCE(? + i.b * ?, e.elo) - ?) ASC
+      LIMIT ?
+    `).all(...taken, ELO_CENTER_SQL, ELO_PER_LOGIT, theta, window) as Record<string, unknown>[];
+    if (rows.length === 0) break;
+
+    const byId = new Map(rows.map((r) => [r['id'] as string, r]));
+    const pick = pickMostInformative(rows.map(toCandidate), thetaLogits, { topM: TOP_M });
+    if (pick === null) break;
+
+    out.push(rowToExercise(byId.get(pick.id) as Record<string, unknown>));
+    taken.push(pick.id);
+  }
+
+  return out;
+}
+
+/** Centro de la escala Elo, para el filtro SQL. Debe coincidir con `ELO_CENTER`. */
+const ELO_CENTER_SQL = 1200;
+
+/**
+ * Los candidatos que la selección consideraría, con su información. Sirve para
+ * poder EXPLICAR una entrega, que es la misma exigencia que el proyecto se impone
+ * con los ejercicios: si no se puede demostrar por qué se sirvió éste, es magia.
+ */
+export function explainSelection(
+  d: DatabaseSync, theta: number, exclude: readonly string[] = [], top = 5,
+): { id: string; information: number; calibrated: boolean; a: number; b: number }[] {
+  const picked = pickForAbility(d, theta, exclude, 1);
+  if (picked.length === 0) return [];
+
   const placeholders = exclude.map(() => '?').join(',');
-  const sql = `
-    SELECT * FROM exercises
-    WHERE status = 'published'
-      ${exclude.length > 0 ? `AND id NOT IN (${placeholders})` : ''}
-    ORDER BY abs(elo - ?) ASC, RANDOM()
-    LIMIT ?`;
-  const rows = d.prepare(sql).all(...exclude, theta, limit);
-  return (rows as Record<string, unknown>[]).map(rowToExercise);
+  const rows = d.prepare(`
+    SELECT e.id, e.elo, i.a AS irt_a, i.b AS irt_b, i.c AS irt_c
+    FROM exercises e
+    LEFT JOIN item_irt i ON i.exercise_id = e.id
+    WHERE e.status = 'published'
+      ${exclude.length > 0 ? `AND e.id NOT IN (${placeholders})` : ''}
+  `).all(...exclude) as Record<string, unknown>[];
+
+  const candidates: Candidate[] = rows.map((r) => {
+    const a = r['irt_a'];
+    return {
+      id: r['id'] as string,
+      elo: Number(r['elo']),
+      params: a === null || a === undefined
+        ? null
+        : { a: Number(a), b: Number(r['irt_b']), c: Number(r['irt_c']) },
+    };
+  });
+
+  return rankByInformation(candidates, eloToLogits(theta))
+    .slice(0, top)
+    .map((s) => ({
+      id: s.id, information: s.information, calibrated: s.calibrated,
+      a: s.params.a, b: s.params.b,
+    }));
 }
 
 /**
@@ -495,4 +639,155 @@ export function generationSummary(d: DatabaseSync): { attempted: number; accepte
     for (const [k, v] of Object.entries(rr)) reasons[k] = (reasons[k] ?? 0) + v;
   }
   return { attempted, accepted, reasons };
+}
+
+// ─── Calibración IRT (doc 08.4 fase C, doc 08.5) ─────────────────────────────
+
+/**
+ * Las respuestas en la forma que espera el calibrador.
+ *
+ * Los ABANDONOS se excluyen, y no es una decisión menor. Un abandono no es un
+ * fallo: es la ausencia de un dato. Contarlo como fallo haría que los ítems más
+ * largos parecieran más difíciles por el mero hecho de cansar, confundiendo la
+ * dificultad con la tolerancia del usuario. Lo que sí se hace con los abandonos
+ * es vigilarlos aparte (`ABANDONO_ALTO`), porque una tasa alta dice algo del
+ * ítem — pero no dice que sea difícil.
+ */
+export function responsesForCalibration(d: DatabaseSync): PsychResponse[] {
+  const rows = d.prepare(`
+    SELECT user_key, exercise_id, is_correct
+    FROM attempts
+    WHERE abandoned = 0 AND is_correct IS NOT NULL
+  `).all() as Record<string, unknown>[];
+
+  return rows.map((r) => ({
+    person: r['user_key'] as string,
+    item: r['exercise_id'] as string,
+    correct: Number(r['is_correct']) === 1,
+  }));
+}
+
+/** Los intentos con todo lo que la vigilancia mira, abandonos incluidos. */
+export function attemptsForSurveillance(d: DatabaseSync): PsychAttempt[] {
+  const rows = d.prepare(`
+    SELECT user_key, exercise_id, chosen_idx, is_correct, latency_ms, abandoned
+    FROM attempts
+  `).all() as Record<string, unknown>[];
+
+  return rows.map((r) => ({
+    person: r['user_key'] as string,
+    item: r['exercise_id'] as string,
+    chosen: r['chosen_idx'] === null ? null : Number(r['chosen_idx']),
+    correct: r['is_correct'] === null ? null : Number(r['is_correct']) === 1,
+    latencyMs: r['latency_ms'] === null ? null : Number(r['latency_ms']),
+    abandoned: Number(r['abandoned']) === 1,
+  }));
+}
+
+/** Índice de la opción correcta de cada ítem publicado. */
+export function keyIndexMap(d: DatabaseSync): Map<string, number> {
+  const rows = d.prepare('SELECT id, key_index FROM exercises').all() as Record<string, unknown>[];
+  return new Map(rows.map((r) => [r['id'] as string, Number(r['key_index'])]));
+}
+
+export interface CalibrationRunInput {
+  nResponses: number;
+  nPersons: number;
+  nItems: number;
+  nCalibrated: number;
+  nQuarantined: number;
+  iterations: number;
+  converged: boolean;
+  logLik: number;
+  minResponses: number;
+  durationMs: number;
+}
+
+export interface IrtRow {
+  exerciseId: string;
+  a: number;
+  b: number;
+  c: number;
+  seA: number | null;
+  seB: number | null;
+  nResponses: number;
+  rPbis: number | null;
+}
+
+/**
+ * Guarda una calibración completa.
+ *
+ * Reemplaza los parámetros anteriores en vez de acumular versiones: quien
+ * necesite la historia la tiene en `calibration_runs` y en los intentos, que son
+ * el dato primario y nunca se tocan. Guardar N versiones de cada ítem obligaría a
+ * decidir en cada consulta cuál es la buena, y esa decisión ya está tomada: la
+ * última.
+ */
+export function saveCalibration(
+  d: DatabaseSync, run: CalibrationRunInput, items: readonly IrtRow[],
+): number {
+  d.prepare(`
+    INSERT INTO calibration_runs (
+      n_responses, n_persons, n_items, n_calibrated, n_quarantined,
+      iterations, converged, log_lik, min_responses, duration_ms, created_at
+    ) VALUES (?,?,?,?,?,?,?,?,?,?,?)
+  `).run(
+    run.nResponses, run.nPersons, run.nItems, run.nCalibrated, run.nQuarantined,
+    run.iterations, run.converged ? 1 : 0, run.logLik, run.minResponses,
+    run.durationMs, now(),
+  );
+  const runId = Number((d.prepare('SELECT last_insert_rowid() AS id').get() as Record<string, unknown>)['id']);
+
+  const ins = d.prepare(`
+    INSERT INTO item_irt (exercise_id, a, b, c, se_a, se_b, n_responses, r_pbis, run_id, fitted_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(exercise_id) DO UPDATE SET
+      a = excluded.a, b = excluded.b, c = excluded.c,
+      se_a = excluded.se_a, se_b = excluded.se_b,
+      n_responses = excluded.n_responses, r_pbis = excluded.r_pbis,
+      run_id = excluded.run_id, fitted_at = excluded.fitted_at
+  `);
+  const stamp = now();
+  for (const it of items) {
+    ins.run(
+      it.exerciseId, it.a, it.b, it.c,
+      Number.isFinite(it.seA ?? NaN) ? it.seA : null,
+      Number.isFinite(it.seB ?? NaN) ? it.seB : null,
+      it.nResponses, it.rPbis, runId, stamp,
+    );
+  }
+  return runId;
+}
+
+export function getIrt(d: DatabaseSync, exerciseId: string): IrtRow | null {
+  const r = d.prepare('SELECT * FROM item_irt WHERE exercise_id = ?').get(exerciseId) as
+    Record<string, unknown> | undefined;
+  if (r === undefined) return null;
+  return {
+    exerciseId: r['exercise_id'] as string,
+    a: Number(r['a']), b: Number(r['b']), c: Number(r['c']),
+    seA: r['se_a'] === null ? null : Number(r['se_a']),
+    seB: r['se_b'] === null ? null : Number(r['se_b']),
+    nResponses: Number(r['n_responses']),
+    rPbis: r['r_pbis'] === null ? null : Number(r['r_pbis']),
+  };
+}
+
+/**
+ * Retira un ítem de circulación.
+ *
+ * `quarantined` y no `deleted`: el ítem sigue existiendo, sus intentos siguen
+ * contando para calibrar a las personas que lo respondieron, y el caso queda
+ * abierto para el validador. Borrarlo perdería la evidencia de que el motor
+ * produjo algo defectuoso, que es justo lo que hay que conservar para arreglarlo.
+ */
+export function quarantineExercise(d: DatabaseSync, id: string, reason: string): void {
+  d.prepare("UPDATE exercises SET status = 'quarantined', status_reason = ? WHERE id = ?")
+    .run(reason, id);
+}
+
+export function countByStatus(d: DatabaseSync): Record<string, number> {
+  const rows = d.prepare('SELECT status, count(*) AS n FROM exercises GROUP BY status')
+    .all() as Record<string, unknown>[];
+  return Object.fromEntries(rows.map((r) => [r['status'] as string, Number(r['n'])]));
 }

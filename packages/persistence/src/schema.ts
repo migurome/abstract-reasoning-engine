@@ -112,6 +112,49 @@ CREATE INDEX IF NOT EXISTS ix_att_ex   ON attempts (exercise_id, created_at);
 CREATE INDEX IF NOT EXISTS ix_att_user ON attempts (user_key, created_at);
 CREATE INDEX IF NOT EXISTS ix_att_lbl  ON attempts (error_label);
 
+-- Parámetros IRT calibrados en lote (doc 08.4, fase C).
+--
+-- Tabla aparte, y no columnas de exercises, por PROVENIENCIA. El Elo cambia en
+-- cada intento y estos sólo cuando se recalibra; juntarlos en la misma fila haría
+-- imposible saber, mirando un número, de qué estimador vino. Además así se puede
+-- borrar una calibración entera sin tocar los ítems.
+--
+-- b está en LOGITS, no en puntos Elo. Las dos escalas son la misma salvo un
+-- factor 400/ln(10) —ver packages/psych/src/model.ts— pero guardar cada una en
+-- su unidad natural evita convertir de ida y vuelta en cada consulta.
+CREATE TABLE IF NOT EXISTS item_irt (
+  exercise_id  TEXT PRIMARY KEY REFERENCES exercises(id) ON DELETE CASCADE,
+  a            REAL NOT NULL,
+  b            REAL NOT NULL,
+  c            REAL NOT NULL,
+  se_a         REAL,
+  se_b         REAL,
+  n_responses  INTEGER NOT NULL,
+  -- Correlación con la habilidad. Se guarda junto a los parámetros porque es el
+  -- estadístico que decide si el ítem sigue en circulación (doc 08.5).
+  r_pbis       REAL,
+  run_id       INTEGER,
+  fitted_at    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_irt_b ON item_irt (b);
+
+-- Corridas de calibración: mismo papel que generation_runs. Sin esto, una
+-- calibración que empeore las cosas no se puede ni diagnosticar ni deshacer.
+CREATE TABLE IF NOT EXISTS calibration_runs (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  n_responses    INTEGER NOT NULL,
+  n_persons      INTEGER NOT NULL,
+  n_items        INTEGER NOT NULL,
+  n_calibrated   INTEGER NOT NULL,
+  n_quarantined  INTEGER NOT NULL,
+  iterations     INTEGER NOT NULL,
+  converged      INTEGER NOT NULL,
+  log_lik        REAL NOT NULL,
+  min_responses  INTEGER NOT NULL,
+  duration_ms    INTEGER NOT NULL,
+  created_at     TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS reviews (
   id            INTEGER PRIMARY KEY AUTOINCREMENT,
   exercise_id   TEXT NOT NULL REFERENCES exercises(id) ON DELETE CASCADE,

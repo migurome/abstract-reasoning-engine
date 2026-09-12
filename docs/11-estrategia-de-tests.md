@@ -307,6 +307,43 @@ I50 es el que da sentido a mutar el programa en vez de la seed. Sin localidad �
 genoma, cambio pequeño en el comportamiento— partir de un buen ejemplar no aporta nada, y la
 iluminación sería un sorteo más caro que el muestreo directo.
 
+## 11.13 Calibración psicométrica (`packages/psych`)
+
+Un estimador estadístico no se comprueba como una función normal: no hay una salida correcta que
+exigir, hay una distribución. La prueba de referencia del campo es la **recuperación de
+parámetros** — simular con `a` y `b` conocidos y ver si el ajuste los devuelve — y es la que se
+hace aquí. Es además la única validación honesta posible hoy: el banco no tiene ni un intento
+real, así que no hay nada que calibrar; lo que sí se puede demostrar sin usuarios es que el día
+que los haya, el número que salga significará lo que dice significar.
+
+```
+P01  la escala Elo y la escala logit son la misma escala (400/ln 10, exacto)
+P02  la información de Fisher es máxima cerca de b, y el suelo de azar la desplaza
+P03  recupera los parámetros simulados       b: r=0,985 · a: r=0,936
+P04  recupera igual con entrega ADAPTATIVA   b: r=0,977 (matriz al 47 %)
+P05  los errores estándar son optimistas por un factor 1,5 — medido, no supuesto
+P06  la vigilancia detecta un ítem con doble solución que el solver da por bueno
+P10  ...y NO retira ninguno de 80 ítems sanos con 24.000 respuestas
+P07  elegir por información mide la habilidad un 18 % mejor que por cercanía en Elo
+P08  el sorteo entre los mejores reparte la exposición
+P09  un ítem sin calibrar se ordena con la misma fórmula, no con otra rama
+```
+
+P07 es de la misma naturaleza que I52: no comprueba una propiedad del motor, comprueba que **una
+decisión de diseño sigue estando justificada**. Si elegir por información dejara de medir mejor
+que elegir por dificultad parecida, toda la calibración sería trabajo sin destino, y este test lo
+diría.
+
+P06 y P10 hay que leerlos juntos, y no por simetría: **P10 costó rehacer los umbrales**. Con
+umbrales fijos, P06 pasaba y P10 habría fallado estrepitosamente (23 retiradas de un banco sin un
+solo defecto). Un detector se valida por sus dos errores o no se valida.
+
+Además, `npm run cohorte` ejercita el ciclo completo sobre el esquema y el código reales —
+selección adaptativa, registro de intentos, Elo, calibración, vigilancia, cuarentena — con una
+cohorte simulada. Demuestra que la cañería funciona; **no** demuestra que los ítems del banco se
+comporten así, porque las respuestas salen del propio modelo. Confundir las dos cosas sería el
+error clásico de la simulación.
+
 ## 11.7 Cobertura objetivo
 
 | Módulo | Cobertura mínima | Tipo dominante |

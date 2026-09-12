@@ -292,11 +292,47 @@ Queda anotado un matiz del principio P4 que esta fase obliga a precisar: el ADN 
 mutaciones que la seed no reconstruye. Los dos campos se guardan desde la fase 5, así que no hubo
 que cambiar el esquema — sólo dejar de afirmar algo más fuerte de lo que era cierto (doc 05.5).
 
-### Fase 11+ · Evolución
+### Fase 11 · Calibración psicométrica y selección por información
+
+Hecha. Paquete nuevo `packages/psych` (cero dependencias): modelo IRT, calibración por máxima
+verosimilitud marginal con EM de Bock–Aitkin, vigilancia de ítems y selección adaptativa.
+
+**Dos correcciones al plan.** Este documento decía «2PL (Python)» y las dos mitades resultaron
+equivocadas. Lo de 2PL, porque el doc 08 escribía debajo la fórmula del 3PL con `c` estimado, que
+es el parámetro peor identificado de la psicometría; se fija `c = 1/opciones` y el suelo de azar
+se comprueba midiéndolo, no ajustándolo. Lo de Python, porque el algoritmo son dos bucles y un
+sistema 2×2 — Python habría costado un segundo runtime y otra copia del modelo de datos, de forma
+permanente, para no aportar nada. Volverá a estar justificado el día que hagan falta priores
+jerárquicos o equiparación entre formas.
+
+**Lo que la simulación enseñó y el diseño no.** Sobre una cohorte de 900 usuarios y 23.400
+respuestas, en una copia en memoria del banco real:
+
+| | Antes | Después |
+|---|---|---|
+| Error medio de la dificultad (logits) | 0,521 (Elo) | **0,155** (IRT) |
+| Discriminación `a` | no representable | recuperada, r = 0,83 |
+| Ítems servidos alguna vez | 48 de 86 | **86 de 86** |
+| Ítem con doble solución inyectado | 5 respuestas, sin detectar | 74 respuestas, retirado (z = 4,4) |
+
+La tercera fila es el hallazgo. Maximizar información sin más servía la mitad del banco, y lo que
+quedaba fuera no era arbitrario: **un ítem corrupto se esconde solo**. Como los buenos lo fallan,
+su Elo sube, parece durísimo y deja de parecerse a la habilidad de nadie, así que nunca acumula
+las respuestas que lo delatarían. Reservar el 15 % de las entregas para lo menos observado es el
+bandit que el doc 10.2 dejó apuntado, y sin él la vigilancia del doc 08.5 es decorativa.
+
+**Y un error propio, medido.** Los umbrales de retirada eran correlaciones fijas. Sobre un banco
+con un único defecto retiraron 23 ítems, 22 sanos — no por estar mal elegidos sino por ser del
+tipo equivocado: caían dentro del ruido de muestreo, y con cuatro distractores por ítem el banco
+hacía cientos de contrastes a la vez. Ahora se alarma por puntuación z con corte en 3. P10 fija el
+resultado: 80 ítems sanos, 24.000 respuestas, **cero retiradas**.
+
+Hoy `npm run irt` sobre el banco real responde que no hay datos y no hace nada. Ése es su
+comportamiento correcto: un ajuste sobre veinte respuestas no da parámetros malos, da parámetros
+con la forma exacta de un resultado y nada dentro, y la selección los usaría como conocimiento.
 
 | Fase | Contenido |
 |---|---|
-| 11 | IRT 2PL en lote (Python); selección adaptativa por información de Fisher |
 | 12 | GBM de arranque en frío; logit de elección de distractor; diagnóstico por tipo de error |
 | 13 | `missing_middle`, `odd_one_out`, `MARKER_OP`; ítems de dificultad extrema |
 | 14 | Celdas vacías del archivo como diagnóstico del catálogo de reglas (doc 10.3) |

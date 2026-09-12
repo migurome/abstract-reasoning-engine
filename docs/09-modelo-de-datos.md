@@ -214,6 +214,34 @@ CREATE TABLE generation_runs (
 exactamente qué operador está mal parametrizado o qué familia necesita ajuste, sin tener que
 inspeccionar ítems uno a uno.
 
+## 9.9 Parámetros IRT: por qué en su propia tabla
+
+```sql
+CREATE TABLE item_irt (
+  exercise_id  TEXT PRIMARY KEY REFERENCES exercises(id) ON DELETE CASCADE,
+  a REAL NOT NULL, b REAL NOT NULL, c REAL NOT NULL,
+  se_a REAL, se_b REAL,
+  n_responses INTEGER NOT NULL,
+  r_pbis REAL,
+  run_id INTEGER,
+  fitted_at TEXT NOT NULL
+);
+CREATE TABLE calibration_runs (...);
+```
+
+La tentación era añadir `irt_a` e `irt_b` junto a `elo` en `exercises`. Se descarta por
+**procedencia**: el Elo se mueve en cada intento y estos parámetros sólo cuando se recalibra, así
+que en la misma fila serían dos números indistinguibles con historias distintas, y a la tercera
+consulta nadie sabría de cuál venía qué. Separados, una calibración entera se puede borrar sin
+tocar los ítems, y `calibration_runs` cumple el mismo papel que `generation_runs`: una calibración
+que empeore las cosas hay que poder diagnosticarla y deshacerla.
+
+`b` se guarda en **logits** y `elo` en puntos Elo, aunque sean la misma escala salvo un factor
+`400/ln(10)`. Guardar cada una en su unidad natural evita convertir en cada consulta; lo que no se
+puede hacer nunca es mezclarlas, porque el resultado sale plausible y silenciosamente equivocado.
+La conversión vive en un solo sitio, con nombre (`ELO_PER_LOGIT`), y P01 la comprueba contra las
+dos fórmulas de probabilidad.
+
 ## 9.3 Sobre la entidad `Figure`
 
 El enunciado proponía una tabla `Figure`. **Se descarta deliberadamente.** Las escenas son
