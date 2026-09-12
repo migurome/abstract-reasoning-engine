@@ -66,7 +66,7 @@ export function openMemoryDb(): DatabaseSync {
   return mem;
 }
 
-const now = (): string => new Date().toISOString();
+export const now = (): string => new Date().toISOString();
 
 // ─── Ejercicios ─────────────────────────────────────────────────────────────
 
@@ -95,6 +95,8 @@ export interface SaveExerciseInput {
   mdlIntendedRules: number;
   mdlActiveMin: number;
   visualComplexity: number;
+  /** Vector de características del ADN (doc 08.4 fase D). Ver el DDL. */
+  features?: readonly number[];
   rules: { bindingIdx: number; ruleId: string; channel: string; axis: string; params: unknown; eliminates: number[] }[];
 }
 
@@ -111,8 +113,8 @@ export function saveExercise(d: DatabaseSync, x: SaveExerciseInput): void {
       key_index, derivation, content_hash, quality_score, ambiguity_score,
       difficulty_prior, rule_signature, n_rules, mdl_min, mdl_intended,
       mdl_intended_rules, mdl_active_min,
-      visual_complexity, elo, elo_n, status, created_at
-    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,'published',?)
+      visual_complexity, features, elo, elo_n, status, created_at
+    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,'published',?)
   `).run(
     x.id, x.seed, x.engineVersion, x.familyId,
     JSON.stringify(x.config), JSON.stringify(x.program),
@@ -122,7 +124,9 @@ export function saveExercise(d: DatabaseSync, x: SaveExerciseInput): void {
     x.keyIndex, JSON.stringify(x.derivation), x.contentHash,
     x.qualityScore, x.ambiguityScore, x.difficultyPrior, x.ruleSignature,
     x.nRules, x.mdlMin, x.mdlIntended, x.mdlIntendedRules, x.mdlActiveMin,
-    x.visualComplexity, elo, now(),
+    x.visualComplexity,
+    x.features === undefined ? null : JSON.stringify(x.features),
+    elo, now(),
   );
 
   const ins = d.prepare(`
@@ -253,9 +257,10 @@ function pickUnderExposed(
 ): Record<string, unknown> | null {
   const placeholders = exclude.map(() => '?').join(',');
   const r = d.prepare(`
-    SELECT e.*, i.a AS irt_a, i.b AS irt_b, i.c AS irt_c
+    SELECT e.*, i.a AS irt_a, i.b AS irt_b, i.c AS irt_c, c.b AS cold_b
     FROM exercises e
     LEFT JOIN item_irt i ON i.exercise_id = e.id
+    LEFT JOIN item_coldstart c ON c.exercise_id = e.id
     WHERE e.status = 'published' AND e.elo_n < ?
       ${exclude.length > 0 ? `AND e.id NOT IN (${placeholders})` : ''}
     ORDER BY e.elo_n ASC, RANDOM()
@@ -264,15 +269,41 @@ function pickUnderExposed(
   return r === undefined ? null : (r as Record<string, unknown>);
 }
 
+/**
+ * PRECEDENCIA de la dificultad de un ítem: medido, predicho, estructural.
+ *
+ *   1. `item_irt`       — calibrado con respuestas reales. Trae `a` y `b`.
+ *   2. `item_coldstart` — predicho del ADN (fase 12). Trae `b`; la pendiente se
+ *                         deja en 1 porque el modelo no predice discriminación, y
+ *                         fingir una sería peor que no tenerla: la información de
+ *                         Fisher es proporcional a `a²`, así que una pendiente
+ *                         inventada movería el orden de entrega sin sostén.
+ *   3. `elo`            — estructural, corregido por los intentos que haya.
+ *
+ * Las tres viven en sitios distintos precisamente para que esta precedencia se
+ * pueda leer aquí en cuatro líneas en vez de deducirse de qué columna se escribió
+ * la última.
+ */
 function toCandidate(r: Record<string, unknown>): Candidate {
   const a = r['irt_a'];
-  return {
-    id: r['id'] as string,
-    elo: Number(r['elo']),
-    params: a === null || a === undefined
-      ? null
-      : { a: Number(a), b: Number(r['irt_b']), c: Number(r['irt_c']) },
-  };
+  if (a !== null && a !== undefined) {
+    return {
+      id: r['id'] as string,
+      elo: Number(r['elo']),
+      params: { a: Number(a), b: Number(r['irt_b']), c: Number(r['irt_c']) },
+    };
+  }
+
+  const cold = r['cold_b'];
+  if (cold !== null && cold !== undefined) {
+    return {
+      id: r['id'] as string,
+      elo: Number(r['elo']),
+      params: { a: 1, b: Number(cold), c: 0.2 },
+    };
+  }
+
+  return { id: r['id'] as string, elo: Number(r['elo']), params: null };
 }
 
 export function pickForAbility(
@@ -299,12 +330,13 @@ export function pickForAbility(
 
     const placeholders = taken.map(() => '?').join(',');
     const rows = d.prepare(`
-      SELECT e.*, i.a AS irt_a, i.b AS irt_b, i.c AS irt_c
+      SELECT e.*, i.a AS irt_a, i.b AS irt_b, i.c AS irt_c, c.b AS cold_b
       FROM exercises e
       LEFT JOIN item_irt i ON i.exercise_id = e.id
+      LEFT JOIN item_coldstart c ON c.exercise_id = e.id
       WHERE e.status = 'published'
         ${taken.length > 0 ? `AND e.id NOT IN (${placeholders})` : ''}
-      ORDER BY abs(COALESCE(? + i.b * ?, e.elo) - ?) ASC
+      ORDER BY abs(COALESCE(? + COALESCE(i.b, c.b) * ?, e.elo) - ?) ASC
       LIMIT ?
     `).all(...taken, ELO_CENTER_SQL, ELO_PER_LOGIT, theta, window) as Record<string, unknown>[];
     if (rows.length === 0) break;
@@ -336,23 +368,15 @@ export function explainSelection(
 
   const placeholders = exclude.map(() => '?').join(',');
   const rows = d.prepare(`
-    SELECT e.id, e.elo, i.a AS irt_a, i.b AS irt_b, i.c AS irt_c
+    SELECT e.id, e.elo, i.a AS irt_a, i.b AS irt_b, i.c AS irt_c, c.b AS cold_b
     FROM exercises e
     LEFT JOIN item_irt i ON i.exercise_id = e.id
+    LEFT JOIN item_coldstart c ON c.exercise_id = e.id
     WHERE e.status = 'published'
       ${exclude.length > 0 ? `AND e.id NOT IN (${placeholders})` : ''}
   `).all(...exclude) as Record<string, unknown>[];
 
-  const candidates: Candidate[] = rows.map((r) => {
-    const a = r['irt_a'];
-    return {
-      id: r['id'] as string,
-      elo: Number(r['elo']),
-      params: a === null || a === undefined
-        ? null
-        : { a: Number(a), b: Number(r['irt_b']), c: Number(r['irt_c']) },
-    };
-  });
+  const candidates: Candidate[] = rows.map(toCandidate);
 
   return rankByInformation(candidates, eloToLogits(theta))
     .slice(0, top)

@@ -28,3 +28,14 @@ export type {
 
 export { effectiveParams, pickMostInformative, rankByInformation } from './select.js';
 export type { Candidate, Scored, SelectionOptions } from './select.js';
+
+export { crossValidate, fitBest, fitRidge, fitTrees } from './regress.js';
+export type { FitReport, Matrix, Model, TreeOptions } from './regress.js';
+
+export { choiceDesign, fitChoice, oddsRatios } from './choice.js';
+export type {
+  AlternativeDescription, ChoiceDesign, ChoiceModel, ChoiceObservation, ChoiceOptions,
+} from './choice.js';
+
+export { BIAS_Z, diagnose, MIN_OPPORTUNITIES } from './diagnose.js';
+export type { ChoiceRecord, Diagnosis, LabelDiagnosis } from './diagnose.js';

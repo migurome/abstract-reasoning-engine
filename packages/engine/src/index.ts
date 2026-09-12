@@ -21,6 +21,8 @@ export { visualComplexity, totalInk, occupiedSlotsCount } from './quality/metric
 export * from './quality/anticue.js';
 export * from './quality/elimination.js';
 export * from './quality/score.js';
+export { FEATURE_NAMES, featuresOf } from './quality/features.js';
+export type { FeatureInput } from './quality/features.js';
 export * from './generate/sampler.js';
 export * from './generate/generator.js';
 export * from './generate/mutate.js';

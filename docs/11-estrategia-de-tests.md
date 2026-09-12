@@ -327,6 +327,7 @@ P10  ...y NO retira ninguno de 80 ítems sanos con 24.000 respuestas
 P07  elegir por información mide la habilidad un 18 % mejor que por cercanía en Elo
 P08  el sorteo entre los mejores reparte la exposición
 P09  un ítem sin calibrar se ordena con la misma fórmula, no con otra rama
+P17  ...y un distractor MUY atractivo tampoco se retira: 40 de 40 avisados, 0 retirados
 ```
 
 P07 es de la misma naturaleza que I52: no comprueba una propiedad del motor, comprueba que **una
@@ -343,6 +344,27 @@ selección adaptativa, registro de intentos, Elo, calibración, vigilancia, cuar
 cohorte simulada. Demuestra que la cañería funciona; **no** demuestra que los ítems del banco se
 comporten así, porque las respuestas salen del propio modelo. Confundir las dos cosas sería el
 error clásico de la simulación.
+
+## 11.14 Arranque en frío, elección y diagnóstico (fase 12)
+
+```
+P11  el modelo aprende lo que la fórmula estructural no ve   (0,645 → 0,145)
+P12  ...y dice que NO cuando las columnas son ruido: no se despliega
+P13  con 60 ítems la cresta le gana a los árboles            (0,200 · 0,417)
+P14  el logit recupera los coeficientes simulados            (r > 0,97)
+P15  la interacción con θ separa novatos de expertos  (error 0,9 % frente a 67 %)
+P16  el diagnóstico halla el sesgo plantado y ninguno donde no lo hay
+```
+
+P12 es el test más importante de la fase y el menos vistoso: **impide desplegar un modelo que no
+gana**. Un modelo con cincuenta parámetros siempre parece mejor dentro de la muestra; la validación
+cruzada es lo único que lo desmiente, y sin un test que la exija, la comparación se hace una vez,
+sale bien, y nadie la repite.
+
+P13 y P17 comparten naturaleza con I52 y P07: no comprueban una propiedad del motor sino que una
+decisión sigue siendo la correcta. P13 vigila la elección de modelo —si algún día hay miles de
+ítems calibrados y los árboles ganan, fallará y habrá que cambiar el valor por defecto— y P17
+vigila que el detector de ítems corruptos no confunda un distractor eficaz con uno inválido.
 
 ## 11.7 Cobertura objetivo
 

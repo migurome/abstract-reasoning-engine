@@ -59,6 +59,21 @@ de que sus coeficientes son interpretables: "la mutación `RULE_INVERTED` atrae 
 `LOCAL_PERTURBATION`, y el efecto decae con la habilidad". Esa interpretabilidad alimenta de
 vuelta al generador. Una red neuronal daría la misma exactitud sin decir nada útil.
 
+**Implementado en la fase 12**, con dos correcciones que sólo se vieron al medir:
+
+*El modelo va condicionado a haber fallado.* Meter la clave en el mismo sorteo que los
+distractores recuperaba los atractivos plantados sólo a medias (r = 0,55); ajustando únicamente
+sobre respuestas incorrectas, r = 0,92. La razón es estructural: resolver tiene dos etapas —ver la
+regla o no, y sólo entonces elegir entre lo que parece— y la primera ya la modela el IRT. Un
+parámetro que tiene que explicar dos cosas no explica bien ninguna.
+
+*La interacción con la habilidad no atenúa: separa.* Este documento decía «el efecto decae con la
+habilidad» y el primer test dio por hecho que sin la interacción el efecto saldría más pequeño.
+Es falso: con θ centrada, un efecto de +1,4 que decae a razón de −1,4 sigue promediando +1,4. Lo
+que se pierde al quitarla no es el promedio sino la separación — el modelo sin interacción predice
+un 53 % de elecciones de `RULE_INVERTED` tanto para novatos como para expertos, cuando lo observado
+es 85 % y 18 %. El error en los extremos pasa de 0,9 % a 67 %.
+
 ### Selección adaptativa de ejercicios → **máxima información de Fisher, no RL**
 
 Es el punto donde más se abusa del aprendizaje por refuerzo. Con un modelo IRT ya ajustado, el

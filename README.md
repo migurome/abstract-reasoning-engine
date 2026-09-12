@@ -62,7 +62,7 @@ comprobar que las puertas siguen cazándolos. Lo están.
 ```bash
 npm install
 npm run dev                # aplicación web en http://localhost:3000
-npm test                   # motor + psicometría + frontera web (118 tests)
+npm test                   # motor + psicometría + frontera web (125 tests)
 npm run typecheck          # motor + aplicación web
 npm run build              # build de producción
 
@@ -73,7 +73,8 @@ npm run inspect            # vuelca ejercicios en texto
 
 npm run irt                # calibra el banco real por IRT (informe; `-- apply` escribe)
 npm run cohorte            # simula una cohorte y recorre el ciclo entero: selección
-                           # adaptativa, intentos, Elo, calibración, cuarentena
+                           # adaptativa, intentos, Elo, calibración, cuarentena,
+                           # arranque en frío, logit de elección y diagnóstico
 ```
 
 La aplicación tiene tres vistas:
@@ -104,6 +105,10 @@ packages/psych      psicometría, CERO dependencias
   calibrate   máxima verosimilitud marginal (EM de Bock-Aitkin)
   surveillance  r_pbis, atractores, suelo empírico · cuarentena por puntuación z
   select      máxima información de Fisher + exploración de lo poco servido
+  regress     cresta y árboles impulsados; la validación cruzada elige, y puede
+              concluir que el modelo no aporta nada sobre la fórmula que ya hay
+  choice      logit condicional de elección de error, condicionado a haber fallado
+  diagnose    en qué se equivoca un usuario más de lo que su habilidad predice
 packages/render     escena -> SVG (única capa con coma flotante)
 ```
 

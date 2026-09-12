@@ -203,11 +203,29 @@ biblioteca numérica aporte. Python costaría un segundo runtime y una segunda c
 datos, permanentes. Volverá a estar justificado cuando haga falta lo que scipy sí da y esto no:
 priores jerárquicos, varios grupos, equiparación entre formas.
 
-### Fase D · Regresión de arranque en frío
+### Fase D · Regresión de arranque en frío (implementada en la fase 12)
 
-Con unos cientos de ítems calibrados se entrena `features(ADN) → b_IRT` (LightGBM, tabular, unas
-40 features derivadas del programa y del evaluador). Todo ítem nuevo recibe una `b` predicha con
-intervalo de confianza, sin necesidad de exponerlo a usuarios.
+Con unos cientos de ítems calibrados se entrena `features(ADN) → b_IRT`: 42 columnas derivadas del
+programa y del evaluador (`packages/engine/src/quality/features.ts`). Todo ítem nuevo recibe una
+`b` predicha sin necesidad de exponerlo a usuarios.
+
+**Segunda corrección a este documento.** Decía «LightGBM», y eso presupone que hace falta un modelo
+no lineal. La suposición es gratuita: con unos cientos de ítems y cincuenta columnas, un modelo con
+capacidad de sobra ajusta el ruido. Se implementan los dos —cresta y árboles impulsados— y
+**`fitBest` elige por validación cruzada** con los datos que haya el día que se tome la decisión.
+Medido sobre 60 ítems sintéticos con una verdad lineal, la cresta da 0,200 de error frente a 0,417
+de los árboles (test P13).
+
+**La comparación que decide no es cresta contra árboles**, sino cualquiera de los dos contra lo que
+ya sabemos: la regresión de `b` sobre la dificultad estructural sola, es decir, la fórmula de §8.3
+reescalada de la mejor forma posible. Si el modelo con 42 columnas no baja de ahí fuera de la
+muestra, **no se escribe ninguna predicción** — desplegarlo igualmente sería sustituir algo que
+funciona por algo que no se ha demostrado mejor. Sobre la cohorte simulada con 86 ítems calibrados
+eso es exactamente lo que pasa (1,133 frente a 1,109), y el trabajo termina sin escribir nada.
+
+Las características se calculan **una sola vez, al guardar el ítem**, y se almacenan. Recalcularlas
+al entrenar sería abrir dos caminos para lo mismo, que es el fallo silencioso más común de un
+sistema con modelo: no falla nada, simplemente el modelo acierta menos.
 
 **El bucle se cierra aquí**: el generador puede entonces apuntar a una dificultad objetivo y
 acertar, en lugar de generar a ciegas y medir después. Ése es el punto en el que el ML empieza a

@@ -242,6 +242,28 @@ puede hacer nunca es mezclarlas, porque el resultado sale plausible y silenciosa
 La conversión vive en un solo sitio, con nombre (`ELO_PER_LOGIT`), y P01 la comprueba contra las
 dos fórmulas de probabilidad.
 
+## 9.10 Características guardadas, y por qué no se recalculan
+
+`exercises.features` guarda el vector del ADN calculado **una sola vez, al guardar el ítem**. La
+alternativa obvia —recalcularlo al entrenar, a partir del programa que ya está en la fila— abre dos
+caminos para lo mismo, y ése es el fallo silencioso más común de un sistema con modelo: las
+variables del entrenamiento y las de la predicción se calculan por rutas distintas, nada falla,
+y el modelo simplemente acierta menos.
+
+La precedencia de dificultad queda repartida en tres sitios, y a propósito:
+
+| Origen | Dónde | Qué aporta |
+|---|---|---|
+| Medido | `item_irt` | `a` y `b` de respuestas reales |
+| Predicho | `item_coldstart` | `b` del ADN; `a` se deja en 1 |
+| Estructural | `exercises.elo` | la fórmula del doc 08.3, corregida por Elo |
+
+Juntarlas en columnas de la misma fila haría imposible saber, ante un número, de cuál de los tres
+vino. Separadas, la precedencia se lee en cuatro líneas de `toCandidate`. El arranque en frío no
+predice discriminación, así que la pendiente se queda en 1: inventarla sería peor que no tenerla,
+porque la información de Fisher es proporcional a `a²` y una pendiente falsa movería el orden de
+entrega sin nada que lo sostenga.
+
 ## 9.3 Sobre la entidad `Figure`
 
 El enunciado proponía una tabla `Figure`. **Se descarta deliberadamente.** Las escenas son

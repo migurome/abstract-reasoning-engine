@@ -17,7 +17,7 @@ import { describe, expect, it } from 'vitest';
 import { calibrate, type Response } from '../src/calibrate.js';
 import { eloToLogits, fisherInformation, logitsToElo, probCorrect, type ItemParams } from '../src/model.js';
 import { pickMostInformative, rankByInformation, type Candidate } from '../src/select.js';
-import { surveil, type ObservedAttempt } from '../src/surveillance.js';
+import { surveil, zForFamily, type ObservedAttempt } from '../src/surveillance.js';
 
 /** PRNG reproducible: los tests estadísticos no pueden depender de la suerte. */
 function rng(seed: number): () => number {
@@ -307,8 +307,57 @@ describe('vigilancia', () => {
     const stats = surveil({ attempts, abilities, keyIndex, options: 5 });
     const retirados = stats.filter((s) => s.quarantine);
     console.log(`  P10 · banco sano de ${N_ITEMS} ítems y ${attempts.length} respuestas`
+      + ` → ${retirados.length} retirados (corte en z=${zForFamily(N_ITEMS * 6).toFixed(2)})`);
+
+    // No se exige CERO, y la diferencia importa. Un detector con alguna potencia
+    // tiene por fuerza una tasa de falsos positivos no nula; exigir cero sería
+    // exigir que no detecte nada. Lo que se exige es que esa tasa esté donde la
+    // corrección dice que debe estar: menos de un ítem por corrida.
+    expect(retirados.length).toBeLessThanOrEqual(1);
+  });
+
+  it('P17 · un distractor MUY atractivo no es un distractor corrupto', () => {
+    // El test que faltaba, y que costó 41 retiradas injustas sobre una cohorte
+    // simulada descubrirlo. El proyecto entero se dedica a fabricar distractores
+    // desigualmente tentadores —para eso existe la tabla de plausibilidad del doc
+    // 07— así que «una opción se lleva la mayoría de los fallos» es la señal de
+    // que el ítem está BIEN construido, no de que esté roto.
+    //
+    // Aquí todos los ítems tienen un distractor que absorbe dos tercios de los
+    // errores. Ninguno es defectuoso: quien lo elige son los DÉBILES. Un detector
+    // que no distinga eso de una segunda lectura válida vacía el banco.
+    const r = rng(1717);
+    const attempts: ObservedAttempt[] = [];
+    const abilities = new Map<string, number>();
+    const keyIndex = new Map<string, number>();
+
+    const items = makeItems(40, r);
+    for (const it of items) keyIndex.set(it.id, 0);
+
+    for (let i = 0; i < 300; i++) {
+      const person = `p${i}`;
+      const theta = normal(r);
+      abilities.set(person, theta);
+      for (const item of items) {
+        const acierta = answer(theta, item, r);
+        // Al fallar, dos de cada tres caen en la opción 1: es el error tentador.
+        const chosen = acierta ? 0 : r() < 0.67 ? 1 : 2 + Math.floor(r() * 3);
+        attempts.push({
+          person, item: item.id, chosen, correct: chosen === 0,
+          latencyMs: 18000, abandoned: false,
+        });
+      }
+    }
+
+    const stats = surveil({ attempts, abilities, keyIndex, options: 5 });
+    const retirados = stats.filter((s) => s.quarantine);
+    const dominantes = stats.filter((s) => s.flags.some((f) => f.code === 'DISTRACTOR_DOMINANTE'));
+
+    console.log(`  P17 · ${dominantes.length} de ${items.length} ítems con un distractor dominante`
       + ` → ${retirados.length} retirados`);
-    expect(retirados.length).toBe(0);
+    // La dominancia SE AVISA —es información útil para un revisor— pero no retira.
+    expect(dominantes.length).toBeGreaterThan(items.length / 2);
+    expect(retirados).toHaveLength(0);
   });
 });
 

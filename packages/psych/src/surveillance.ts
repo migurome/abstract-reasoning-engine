@@ -63,7 +63,7 @@ export interface OptionStats {
 
 export type FlagCode =
   | 'P_MUY_BAJA' | 'P_MUY_ALTA' | 'RPBIS_BAJA' | 'RPBIS_NEGATIVA'
-  | 'DISTRACTOR_ATRACTOR' | 'DISTRACTOR_GANA_A_CLAVE'
+  | 'DISTRACTOR_ATRACTOR' | 'DISTRACTOR_DOMINANTE'
   | 'SUELO_ALTO' | 'RAPIDO_Y_FACIL' | 'ABANDONO_ALTO';
 
 export interface Flag {
@@ -131,17 +131,78 @@ export const THRESHOLDS = {
   /** Por debajo, el ítem apenas distingue: revisión obligatoria (doc 08.5). */
   rPbisLow: 0.1,
   /**
-   * Puntuación z a partir de la cual una correlación deja de ser ruido. Tres
-   * desviaciones, no dos: se hacen cientos de contrastes a la vez y el coste de
-   * un falso positivo —retirar un ítem sano— es real.
+   * SUELO de la puntuación z. El corte real se calcula en cada corrida a partir
+   * de cuántos contrastes se hacen (ver `zForFamily`); esto es sólo el mínimo
+   * por debajo del cual no se baja aunque el banco sea diminuto.
    */
   zAlarm: 3,
+  /**
+   * Falsos positivos que se aceptan POR CORRIDA COMPLETA, no por contraste.
+   *
+   * Fijar la z en 3 fue el arreglo anterior y seguía siendo un número fijo donde
+   * hacía falta una cuenta: con 80 ítems y cuatro distractores se contrastan 720
+   * hipótesis, y a z=3 se esperan unos 0,97 falsos positivos — de hecho salió
+   * exactamente uno. El corte tiene que depender de cuántas preguntas se hacen,
+   * porque el riesgo de equivocarse al menos una vez crece con ellas.
+   */
+  familyErrors: 0.1,
   /** Margen sobre el suelo teórico de adivinación que se tolera. */
   floorExcess: 0.2,
   /** Latencia por debajo de la cual un acierto alto huele a pista superficial. */
   fastMs: 6000,
   abandonHigh: 0.25,
 } as const;
+
+/**
+ * Inversa de la normal tipificada (aproximación racional de Acklam).
+ *
+ * Hace falta para traducir «acepto 0,1 falsos positivos en toda la corrida» a un
+ * corte en z. Con una tabla fija habría que elegir de antemano cuántos ítems
+ * tiene el banco, que es justo lo que no se sabe.
+ */
+function invNorm(p: number): number {
+  const a = [-3.969683028665376e1, 2.209460984245205e2, -2.759285104469687e2,
+    1.383577518672690e2, -3.066479806614716e1, 2.506628277459239];
+  const b = [-5.447609879822406e1, 1.615858368580409e2, -1.556989798598866e2,
+    6.680131188771972e1, -1.328068155288572e1];
+  const c = [-7.784894002430293e-3, -3.223964580411365e-1, -2.400758277161838,
+    -2.549732539343734, 4.374664141464968, 2.938163982698783];
+  const d = [7.784695709041462e-3, 3.224671290700398e-1, 2.445134137142996,
+    3.754408661907416];
+  const lo = 0.02425;
+
+  if (p <= 0) return -Infinity;
+  if (p >= 1) return Infinity;
+
+  if (p < lo) {
+    const q = Math.sqrt(-2 * Math.log(p));
+    return ((((((c[0] as number) * q + (c[1] as number)) * q + (c[2] as number)) * q
+      + (c[3] as number)) * q + (c[4] as number)) * q + (c[5] as number))
+      / (((((d[0] as number) * q + (d[1] as number)) * q + (d[2] as number)) * q
+        + (d[3] as number)) * q + 1);
+  }
+  if (p > 1 - lo) return -invNorm(1 - p);
+
+  const q = p - 0.5;
+  const r = q * q;
+  return ((((((a[0] as number) * r + (a[1] as number)) * r + (a[2] as number)) * r
+    + (a[3] as number)) * r + (a[4] as number)) * r + (a[5] as number)) * q
+    / (((((( b[0] as number) * r + (b[1] as number)) * r + (b[2] as number)) * r
+      + (b[3] as number)) * r + (b[4] as number)) * r + 1);
+}
+
+/**
+ * Corte en z para `nTests` contrastes simultáneos.
+ *
+ * Es la corrección de Bonferroni escrita como umbral en vez de como nivel: se
+ * reparte el error que uno está dispuesto a cometer EN TODA LA CORRIDA entre las
+ * pruebas que va a hacer. Con más ítems el corte sube solo, que es la propiedad
+ * que un número fijo no tiene.
+ */
+export function zForFamily(nTests: number, familyErrors = THRESHOLDS.familyErrors): number {
+  if (nTests <= 1) return THRESHOLDS.zAlarm;
+  return Math.max(THRESHOLDS.zAlarm, invNorm(1 - familyErrors / nTests));
+}
 
 /**
  * Puntuación z de una correlación bajo la hipótesis de que vale cero.
@@ -155,15 +216,50 @@ function zCorr(r: number, n: number): number {
 }
 
 /**
- * Puntuación z de la diferencia entre dos recuentos de elección.
+ * ¿Este distractor absorbe más fallos de los que le tocan?
  *
- * Es el contraste que de verdad delata una clave equivocada, y es más sensible
- * que la correlación para ese fallo concreto: si un distractor se elige 47 veces
- * y la clave 7, no hace falta mirar quién los eligió.
+ * ── EL CONTRASTE QUE HABÍA AQUÍ ESTABA MAL ──────────────────────────────────
+ *
+ * La primera versión comparaba el distractor con LA CLAVE: si se elegía más
+ * veces, alarma. Sobre la cohorte simulada retiró un ítem perfectamente sano
+ * cuyo único delito era ser dificilísimo — y es que en un ítem que sólo acierta
+ * el 8 %, los fallos se reparten entre cuatro opciones a razón del 23 % cada
+ * una, así que CUALQUIERA de ellas gana a la clave sin que eso signifique nada.
+ * El contraste confundía «atraer» con «estar en un ítem difícil».
+ *
+ * Lo que hay que preguntar no es si le gana a la clave sino si se lleva más de
+ * su parte DE LOS FALLOS. Bajo la hipótesis de que un fallo se reparte por igual
+ * entre los distractores, cada uno espera `1/(k−1)` de ellos; la desviación se
+ * mide con el binomial de siempre. Así el contraste es independiente de lo
+ * difícil que sea el ítem, que es justo lo que hacía falta.
+ *
+ * ── Y AUN ASÍ NO PUEDE RETIRAR NADA ─────────────────────────────────────────
+ *
+ * Arreglado el confundido con la dificultad, apareció el de verdad: **esa
+ * hipótesis nula es falsa por construcción**. El proyecto entero se dedica a
+ * fabricar distractores DESIGUALMENTE atractivos — la tabla `PLAUSIBILITY` del
+ * doc 07 existe precisamente para que unos errores tienten más que otros. Sobre
+ * una cohorte con atractivos distintos por etiqueta, este contraste retiró 41
+ * ítems sanos de 86: estaba midiendo que los distractores funcionan.
+ *
+ * Lo que distingue una segunda lectura válida de un distractor simplemente
+ * tentador no es cuánta gente lo elige, sino QUIÉN. Un error atractivo lo eligen
+ * los DÉBILES, y correlaciona negativamente con la habilidad; una lectura
+ * defendible la eligen los FUERTES, y correlaciona en positivo. Esa distinción no
+ * está en los recuentos y no hay forma de sacarla de ellos: hay que mirar la
+ * habilidad de quien elige, que es lo que hacen `RPBIS_NEGATIVA` y
+ * `DISTRACTOR_ATRACTOR`.
+ *
+ * Así que esto queda como AVISO para revisión humana y no como causa de retirada.
+ * Es información útil —un distractor que se lleva dos tercios de los fallos
+ * merece una mirada— pero no es prueba de nada.
  */
-function zCounts(n1: number, n2: number): number {
-  const total = n1 + n2;
-  return total === 0 ? 0 : (n1 - n2) / Math.sqrt(total);
+function zShareOfErrors(count: number, totalWrong: number, nDistractors: number): number {
+  if (totalWrong === 0 || nDistractors < 2) return 0;
+  const p = 1 / nDistractors;
+  const esperado = totalWrong * p;
+  const se = Math.sqrt(totalWrong * p * (1 - p));
+  return se <= 0 ? 0 : (count - esperado) / se;
 }
 
 function pearson(xs: readonly number[], ys: readonly number[]): number {
@@ -218,6 +314,11 @@ export function surveil(input: SurveillanceInput): ItemSurveillance[] {
     list.push(a);
     byItem.set(a.item, list);
   }
+
+  // Por ítem se contrasta la clave, cada distractor por separado y el dominante.
+  // El corte sube con el total, de modo que ampliar el banco no multiplique las
+  // retiradas injustas.
+  const zCut = zForFamily(byItem.size * (nOptions + 1));
 
   const out: ItemSurveillance[] = [];
 
@@ -278,7 +379,7 @@ export function surveil(input: SurveillanceInput): ItemSurveillance[] {
       }
 
       const z = zCorr(rPbis, n);
-      if (z < -THRESHOLDS.zAlarm) {
+      if (z < -zCut) {
         flags.push({ code: 'RPBIS_NEGATIVA', quarantine: true,
           text: `correlación con la habilidad ${rPbis.toFixed(2)} (z=${z.toFixed(1)}): los mejores `
             + 'lo fallan MÁS, que es la firma de doble solución o de clave equivocada' });
@@ -290,20 +391,25 @@ export function surveil(input: SurveillanceInput): ItemSurveillance[] {
       for (const o of options) {
         if (o.isKey || o.count === 0) continue;
         const zo = zCorr(o.rPbis, n);
-        if (zo > THRESHOLDS.zAlarm) {
+        if (zo > zCut) {
           flags.push({ code: 'DISTRACTOR_ATRACTOR', quarantine: true,
             text: `la opción ${o.index} correlaciona +${o.rPbis.toFixed(2)} con la habilidad `
               + `(z=${zo.toFixed(1)}): los mejores la eligen, así que probablemente también sea válida` });
         }
       }
 
-      const keyOpt = options.find((o) => o.isKey);
-      const worst = options.filter((o) => !o.isKey).sort((x, y) => y.count - x.count)[0];
-      if (keyOpt !== undefined && worst !== undefined && worst.count > keyOpt.count) {
-        const zc = zCounts(worst.count, keyOpt.count);
-        flags.push({ code: 'DISTRACTOR_GANA_A_CLAVE', quarantine: zc > THRESHOLDS.zAlarm,
-          text: `la opción ${worst.index} se elige más que la clave `
-            + `(${worst.count} frente a ${keyOpt.count}, z=${zc.toFixed(1)})` });
+      const distractores = options.filter((o) => !o.isKey);
+      const fallos = distractores.reduce((s, o) => s + o.count, 0);
+      const dominante = [...distractores].sort((x, y) => y.count - x.count)[0];
+      if (dominante !== undefined && fallos > 0) {
+        const zd = zShareOfErrors(dominante.count, fallos, distractores.length);
+        if (zd > zCut) {
+          const esperado = fallos / distractores.length;
+          flags.push({ code: 'DISTRACTOR_DOMINANTE', quarantine: false,
+            text: `la opción ${dominante.index} se lleva ${dominante.count} de los ${fallos} fallos `
+              + `cuando le tocaban ${esperado.toFixed(0)} (z=${zd.toFixed(1)}): merece una mirada, `
+              + 'aunque un distractor bueno también domina y esto solo no prueba nada' });
+        }
       }
 
       if (floorObserved !== null && floorObserved > floorExpected + THRESHOLDS.floorExcess) {

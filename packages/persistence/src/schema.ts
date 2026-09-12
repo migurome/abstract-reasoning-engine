@@ -45,6 +45,14 @@ CREATE TABLE IF NOT EXISTS exercises (
   mdl_intended_rules REAL NOT NULL DEFAULT 0,
   mdl_active_min    REAL NOT NULL DEFAULT 0,
   visual_complexity REAL NOT NULL,
+  -- Vector de características del ADN, calculado UNA VEZ al guardar el ítem.
+  --
+  -- Se almacena en vez de recalcularse al entrenar porque el fallo silencioso
+  -- más común de un sistema con modelo es que las variables del entrenamiento y
+  -- las de la predicción se calculen por caminos distintos: el modelo sigue
+  -- dando números razonables y acierta menos, sin que nada falle. Guardándolas
+  -- sólo hay un camino.
+  features          TEXT,
   elo               REAL NOT NULL DEFAULT 1200,
   elo_n             INTEGER NOT NULL DEFAULT 0,
   status            TEXT NOT NULL DEFAULT 'published',
@@ -151,6 +159,53 @@ CREATE TABLE IF NOT EXISTS calibration_runs (
   converged      INTEGER NOT NULL,
   log_lik        REAL NOT NULL,
   min_responses  INTEGER NOT NULL,
+  duration_ms    INTEGER NOT NULL,
+  created_at     TEXT NOT NULL
+);
+
+-- Dificultad PREDICHA para ítems que aún no tienen datos (doc 08.4, fase D).
+--
+-- Tabla aparte de item_irt por lo mismo que item_irt lo es de exercises: son
+-- estimaciones de distinta procedencia y mezclarlas haría imposible saber, ante
+-- un número, si viene de haber medido o de haber predicho. La selección las
+-- ordena por precedencia — medido, predicho, estructural — y esa precedencia es
+-- legible precisamente porque las tres viven en sitios distintos.
+CREATE TABLE IF NOT EXISTS item_coldstart (
+  exercise_id  TEXT PRIMARY KEY REFERENCES exercises(id) ON DELETE CASCADE,
+  b            REAL NOT NULL,
+  model        TEXT NOT NULL,
+  run_id       INTEGER,
+  fitted_at    TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS coldstart_runs (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  n_train        INTEGER NOT NULL,
+  n_predicted    INTEGER NOT NULL,
+  model          TEXT NOT NULL,
+  cv_rmse        REAL NOT NULL,
+  baseline_rmse  REAL NOT NULL,
+  worth_it       INTEGER NOT NULL,
+  duration_ms    INTEGER NOT NULL,
+  created_at     TEXT NOT NULL
+);
+
+-- Coeficientes del logit de elección de distractor (doc 10.1). Una fila por
+-- variable: se consulta para explicar, no para calcular, así que conviene que
+-- sea legible de un vistazo en vez de un blob.
+CREATE TABLE IF NOT EXISTS choice_coefficients (
+  run_id     INTEGER NOT NULL,
+  name       TEXT NOT NULL,
+  beta       REAL NOT NULL,
+  se         REAL,
+  PRIMARY KEY (run_id, name)
+);
+
+CREATE TABLE IF NOT EXISTS choice_runs (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  n_choices      INTEGER NOT NULL,
+  log_lik        REAL NOT NULL,
+  converged      INTEGER NOT NULL,
   duration_ms    INTEGER NOT NULL,
   created_at     TEXT NOT NULL
 );

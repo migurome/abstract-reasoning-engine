@@ -331,9 +331,39 @@ Hoy `npm run irt` sobre el banco real responde que no hay datos y no hace nada. 
 comportamiento correcto: un ajuste sobre veinte respuestas no da parámetros malos, da parámetros
 con la forma exacta de un resultado y nada dentro, y la selección los usaría como conocimiento.
 
+### Fase 12 · Arranque en frío, elección de distractor y diagnóstico
+
+Hecha. Tres modelos nuevos en `packages/psych`, 42 características del ADN en el motor, y cuatro
+tablas: `item_coldstart`, `coldstart_runs`, `choice_coefficients`, `choice_runs`.
+
+**Tercera corrección al plan, del mismo tipo que las dos de la fase 11.** El doc decía «GBM», y eso
+presupone que hace falta un modelo no lineal. Se implementan cresta y árboles impulsados, y la
+elección la hace la validación cruzada con los datos que haya. Con 60 ítems —el orden de magnitud
+realista durante mucho tiempo— gana la cresta, 0,200 frente a 0,417.
+
+**Y el resultado más útil de la fase es una negativa.** Sobre la cohorte simulada, con 86 ítems
+calibrados, el modelo de 42 columnas da 1,133 de error contra 1,109 de la fórmula estructural sola:
+no mejora, y el trabajo termina sin escribir una sola predicción. Eso no es un fallo, es la fase
+funcionando. Un modelo con cincuenta parámetros siempre parece mejor dentro de la muestra; sin una
+puerta que exija ganar fuera de ella, la fase D se habría desplegado por inercia y habría empeorado
+el arranque en frío creyendo que lo modernizaba.
+
+**Dos errores propios, los dos encontrados midiendo:**
+
+*El logit mezclaba dos etapas.* Meter la clave en el mismo sorteo que los distractores recuperaba
+los atractivos plantados sólo a medias (r = 0,55). Resolver tiene dos etapas —ver la regla o no, y
+sólo entonces elegir entre lo que parece— y la primera ya la modela el IRT. Condicionando a haber
+fallado: **r = 0,92**, con cada etiqueta recuperada casi exacta.
+
+*La vigilancia confundía un buen distractor con uno corrupto.* El contraste «esta opción se lleva
+más fallos de los que le tocan» retiró **41 ítems sanos de 86**, porque su hipótesis nula —los
+fallos se reparten por igual— es falsa por construcción: el doc 07 entero se dedica a fabricar
+errores desigualmente tentadores. Lo que distingue una segunda lectura válida no es cuánta gente
+elige la opción sino quién: al distractor tentador lo eligen los débiles. La dominancia pasó a ser
+aviso para revisión humana; la retirada la deciden las correlaciones con la habilidad. P17 lo fija.
+
 | Fase | Contenido |
 |---|---|
-| 12 | GBM de arranque en frío; logit de elección de distractor; diagnóstico por tipo de error |
 | 13 | `missing_middle`, `odd_one_out`, `MARKER_OP`; ítems de dificultad extrema |
 | 14 | Celdas vacías del archivo como diagnóstico del catálogo de reglas (doc 10.3) |
 

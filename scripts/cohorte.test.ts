@@ -25,14 +25,35 @@
 
 import { it } from 'vitest';
 
+import { FEATURE_NAMES } from '../packages/engine/src/index.js';
 import { eloToLogits, logitsToElo, probCorrect, type ItemParams } from '../packages/psych/src/index.js';
 import { runCalibration } from '../packages/persistence/src/calibration.js';
+import { diagnoseUser, runChoiceModel, runColdStart } from '../packages/persistence/src/learning.js';
 import {
   getAbility, getDb, openMemoryDb, pickForAbility, recordAttempt,
 } from '../packages/persistence/src/db.js';
 
-const USERS = 900;
+const USERS = 2000;
 const ITEMS_PER_USER = 26;
+
+/**
+ * Atractivo «verdadero» de cada tipo de error, para la simulación.
+ *
+ * Son los números que la tabla `PLAUSIBILITY` del generador intenta adivinar a
+ * mano. Aquí se plantan a propósito para ver si el logit los recupera; si las
+ * elecciones erróneas se repartieran al azar —como hacía la primera versión de
+ * esta simulación— el modelo diría correctamente que no hay nada que medir, y no
+ * se vería si sabe medir.
+ *
+ * Vale la pena repetir la advertencia de la cabecera: recuperar esto demuestra
+ * que el estimador funciona, no que la gente se equivoque así.
+ */
+const ATRACTIVO: Record<string, number> = {
+  RULE_INVERTED: 3.0, SET_WRONG_OP: 2.6, PHASE_OFF_BY_ONE: 2.2, RULE_OMITTED: 2.0,
+  ACCEL_AS_LINEAR: 1.8, RULE_MAGNITUDE: 1.5, WRONG_AXIS: 1.3, LAST_CELL_REPEATED: 1.2,
+  WRONG_SELECTOR: 1.1, SET_OPERANDS_SWAPPED: 1.0, CHANNEL_SWAPPED: 0.9,
+  CELL_COPIED: 0.7, LOCAL_PERTURBATION: 0.4,
+};
 
 function rng(seed: number): () => number {
   let s = seed >>> 0;
@@ -117,8 +138,18 @@ it('simula una cohorte y calibra el banco', () => {
       } else if (r() < probCorrect(theta, params)) {
         chosen = key;
       } else {
-        const fallos = [0, 1, 2, 3, 4].filter((i) => i !== key);
-        chosen = fallos[Math.floor(r() * fallos.length)] as number;
+        // El fallo no cae al azar: cae donde el tipo de error atrae más.
+        const opts = ex.options as { errorLabel: string | null }[];
+        const fallos = opts
+          .map((o, i) => ({ i, w: i === key ? 0 : (ATRACTIVO[o.errorLabel ?? ''] ?? 1) }))
+          .filter((x) => x.w > 0);
+        const total = fallos.reduce((acc, x) => acc + x.w, 0);
+        let u = r() * total;
+        chosen = fallos[fallos.length - 1]?.i ?? 0;
+        for (const f of fallos) {
+          u -= f.w;
+          if (u <= 0) { chosen = f.i; break; }
+        }
       }
 
       recordAttempt(mem, {
@@ -207,6 +238,87 @@ it('simula una cohorte y calibra el banco', () => {
   console.log(`\n  Retirados en total: ${res.quarantined.length}`
     + ` (${falsosPositivos.length} que no eran el corrupto)`);
   for (const q of falsosPositivos.slice(0, 5)) console.log(`    ${q.id} — ${q.reason}`);
+
+  // ── Fase 12 · arranque en frío ────────────────────────────────────────────
+  // Se entrena con los ítems que SÍ tienen calibración y se predice para los que
+  // no. La cifra que decide no es el error del modelo sino si baja del error de
+  // la fórmula estructural sola, que es lo que ya había.
+  const prior = FEATURE_NAMES.indexOf('dificultad_estructural');
+  const cold = runColdStart(mem, { featureNames: FEATURE_NAMES, priorColumn: prior, minTrain: 25 });
+
+  console.log('\n  Arranque en frío:');
+  if (!cold.ran) {
+    console.log(`    no se entrena: ${cold.reason}`);
+  } else if (cold.report !== null) {
+    console.log(`    ${cold.nTrain} ítems de entrenamiento · modelo ${cold.report.model?.kind}`);
+    console.log(`    fórmula estructural sola  ${cold.report.baselineRmse.toFixed(3)}`);
+    console.log(`    modelo con ${FEATURE_NAMES.length} columnas   ${cold.report.cvRmse.toFixed(3)}`
+      + `   → ¿merece la pena? ${cold.report.worthIt}`);
+    if (cold.reason !== undefined) console.log(`    ${cold.reason}`);
+    console.log(`    predicciones escritas: ${cold.nPredicted}`);
+    console.log('    columnas más influyentes: '
+      + cold.topFeatures.slice(0, 5).map((f) => f.name).join(', '));
+  }
+
+  // ── Fase 12 · elección de distractor ──────────────────────────────────────
+  const VOCAB = [
+    'LOCAL_PERTURBATION', 'RULE_INVERTED', 'RULE_OMITTED', 'RULE_MAGNITUDE',
+    'PHASE_OFF_BY_ONE', 'LAST_CELL_REPEATED', 'CHANNEL_SWAPPED', 'WRONG_SELECTOR',
+    'WRONG_AXIS', 'ACCEL_AS_LINEAR', 'CELL_COPIED', 'SET_WRONG_OP', 'SET_OPERANDS_SWAPPED',
+  ];
+  const eleccion = runChoiceModel(mem, VOCAB, { minChoices: 500 });
+  console.log('\n  Logit de elección de distractor:');
+  if (!eleccion.ran) {
+    console.log(`    no se ajusta: ${eleccion.reason}`);
+  } else {
+    console.log(`    ${eleccion.nChoices} elecciones · converge=${eleccion.converged}`
+      + ` · logLik=${eleccion.logLik.toFixed(1)}`);
+    const etiquetas = eleccion.coefficients
+      .filter((c) => c.name.startsWith('etq:') && !c.name.endsWith('×θ') && Number.isFinite(c.se))
+      .sort((a, b) => b.beta - a.beta);
+
+    console.log('    atractivo de cada error — plantado frente a medido:');
+    const plantados: number[] = [];
+    const medidos: number[] = [];
+    const refer = ATRACTIVO['LOCAL_PERTURBATION'] as number;
+    for (const c of etiquetas) {
+      const etq = c.name.slice(4);
+      const real = ATRACTIVO[etq];
+      if (real === undefined) continue;
+      plantados.push(Math.log(real / refer));
+      medidos.push(c.beta);
+      console.log(`      ${etq.padEnd(22)} plantado ×${(real / refer).toFixed(2)}`
+        + `   medido ×${c.odds.toFixed(2)}   (± ${c.se.toFixed(2)})`);
+    }
+    if (plantados.length > 2) {
+      const m = (v: number[]): number => v.reduce((a, b) => a + b, 0) / v.length;
+      const mx = m(plantados);
+      const my = m(medidos);
+      let num = 0;
+      let dx = 0;
+      let dy = 0;
+      for (let i = 0; i < plantados.length; i++) {
+        const a = (plantados[i] as number) - mx;
+        const b = (medidos[i] as number) - my;
+        num += a * b; dx += a * a; dy += b * b;
+      }
+      console.log(`    correlación entre lo plantado y lo medido: r=${(num / Math.sqrt(dx * dy)).toFixed(3)}`);
+    }
+  }
+
+  // ── Fase 12 · diagnóstico de un usuario ───────────────────────────────────
+  const diag = diagnoseUser(mem, 'sim-0', VOCAB);
+  console.log('\n  Diagnóstico de un usuario (sim-0):');
+  if (diag === null) {
+    console.log('    sin datos');
+  } else {
+    console.log(`    ${diag.nChoices} respuestas · acierto ${(diag.accuracy * 100).toFixed(0)} %`);
+    console.log(`    sesgos con evidencia: ${diag.biases.map((b) => b.label).join(', ') || 'ninguno'}`);
+    for (const l of diag.labels.slice(0, 3)) {
+      console.log(`      ${l.label.padEnd(22)} ${l.observed} de ${l.opportunities} ocasiones,`
+        + ` se esperaban ${l.expected.toFixed(1)} (z=${l.z.toFixed(1)})`);
+    }
+  }
 
   // ── Efecto en la selección ────────────────────────────────────────────────
   const ejemplo = pickForAbility(mem, logitsToElo(1.2), [], 3);

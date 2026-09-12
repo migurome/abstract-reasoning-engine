@@ -12,7 +12,7 @@
 import 'server-only';
 
 import {
-  archiveExercises, DEFAULT_CONFIG, ENGINE_VERSION, illuminate,
+  archiveExercises, DEFAULT_CONFIG, ENGINE_VERSION, featuresOf, illuminate,
   type Exercise, type GenConfig,
 } from '@are/engine';
 import { renderScene } from '@are/render';
@@ -157,6 +157,20 @@ function toSaveInput(e: Exercise): Parameters<typeof saveExercise>[1] {
     mdlIntendedRules: e.mdlIntendedRules,
     mdlActiveMin: Number.isFinite(e.solve.mdlActiveMin) ? e.solve.mdlActiveMin : 0,
     visualComplexity: e.quality.visualComplexity,
+    // Calculadas aquí, en el único sitio donde un ítem entra en la base. Es lo
+    // que garantiza que el modelo de arranque en frío entrene y prediga con las
+    // mismas columnas (doc 08.4, fase D).
+    features: featuresOf({
+      familyId: e.familyId,
+      program: e.program,
+      quality: e.quality,
+      mdlMin: Number.isFinite(e.solve.mdlMin) ? e.solve.mdlMin : 0,
+      mdlActiveMin: Number.isFinite(e.solve.mdlActiveMin) ? e.solve.mdlActiveMin : 0,
+      mdlIntended: e.mdlIntended,
+      mdlIntendedRules: e.mdlIntendedRules,
+      nCells: e.cells.length,
+      nOptions: e.options.length,
+    }),
     rules: ruleRows(e),
   };
 }

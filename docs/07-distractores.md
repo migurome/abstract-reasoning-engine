@@ -150,6 +150,29 @@ usuarios, esta estructura permite, sin trabajo adicional:
   con más frecuencia que la clave es la firma inequívoca de un ítem con doble solución que se
   escapó de la validación. Se monitoriza con la correlación biserial puntual (doc 08).
 
+### Lo que la fase 12 puso en pie, y una precisión importante
+
+El modelo de elección existe (`packages/psych/src/choice.ts`) y su salida tiene exactamente la
+forma de la tabla `PLAUSIBILITY` de este documento: cuántas veces más atrae cada error que el de
+referencia. Esa tabla está hoy escrita a mano —`RULE_INVERTED` vale 5, `LOCAL_PERTURBATION` vale
+1— y es una conjetura razonable hecha sin haber visto a nadie equivocarse. El día que haya
+intentos reales deja de serlo.
+
+**La precisión**: el modelo es CONDICIONAL A HABER FALLADO. La primera versión metía la clave en
+el mismo sorteo que los distractores, y sobre una cohorte simulada con atractivos plantados a
+propósito recuperaba el orden sólo a medias (r = 0,55). El problema no era el estimador sino el
+modelo: resolver un ítem tiene dos etapas —ver la regla o no verla, y sólo entonces elegir entre
+lo que parece— y meterlas en una obliga a los mismos parámetros a explicar cuánto sabe la persona
+y qué error le tienta a la vez. Además la primera etapa ya está modelada, y mejor, por el IRT.
+Ajustando sólo sobre respuestas incorrectas, la recuperación sube a **r = 0,92**.
+
+**Y una advertencia sobre la detección**: «un distractor se lleva la mayoría de los fallos» NO es
+señal de ítem roto. Es señal de que el distractor funciona — este documento entero trata de
+fabricar errores desigualmente tentadores. Un contraste que confundiera ambas cosas retiró 41
+ítems sanos de 86 en la cohorte simulada. Lo que distingue una segunda lectura válida de un
+distractor tentador no es cuánta gente lo elige sino **quién**: al tentador lo eligen los débiles,
+a la segunda lectura los fuertes (doc 08.5).
+
 
 ## 7.7 Un distractor tiene que ser falso por la lógica ENUNCIADA
 
