@@ -7,7 +7,9 @@ export default function PracticePage() {
     <main className="wrap">
       <h1>Practicar</h1>
       <p className="sub">
-        Formato EPSO: cinco casillas y la incógnita, cinco opciones. Un minuto por ejercicio.
+        Ocho formatos distintos: series, series con hueco interior, matrices, analogías,
+        matrices de conjuntos y de conteo, y el intruso. Siempre cinco opciones y una sola
+        respuesta defendible. Cada enunciado dice qué se pregunta.
       </p>
       <PracticeClient />
     </main>

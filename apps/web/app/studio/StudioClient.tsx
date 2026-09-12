@@ -17,6 +17,7 @@ import { useMemo, useState } from 'react';
 import { DEFAULT_CONFIG, allFamilies, generate, type FamilyId, type RejectReason } from '@are/engine';
 import { renderScene } from '@are/render';
 import { cellSizeFor, renderBoardRows } from '../../lib/board.js';
+import { dnaLines } from '../../lib/dna.js';
 
 const LETTERS = ['A', 'B', 'C', 'D', 'E'];
 
@@ -173,11 +174,7 @@ export default function StudioClient() {
             <div>
               <h3>ADN</h3>
               <ul className="clean mono" style={{ fontSize: 12 }}>
-                {r.value.program.ternary !== undefined ? (
-                  <li>{r.value.program.ternary.op} @{r.value.program.ternary.axis} (posiciones ocupadas)</li>
-                ) : r.value.program.bindings.map((b, i) => (
-                  <li key={i}>{b.op}({String(b.channel)}) @{b.axis} {JSON.stringify(b.params)}</li>
-                ))}
+                {dnaLines(r.value.program).map((linea, i) => <li key={i}>{linea}</li>)}
               </ul>
               <h3>Derivación</h3>
               <ul className="clean reasons">

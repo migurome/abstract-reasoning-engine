@@ -183,7 +183,7 @@ export default function PracticeClient() {
               </span>
             </p>
 
-            <h3>Las lógicas de la serie</h3>
+            <h3>Por qué ésa es la respuesta</h3>
             <ul className="clean reasons">
               {reveal.reasons.map((r, i) => (
                 <li key={i}>

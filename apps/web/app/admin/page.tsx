@@ -7,9 +7,10 @@
  */
 
 import { renderScene } from '@are/render';
-import type { Scene } from '@are/engine';
+import type { RuleProgram, Scene } from '@are/engine';
 import { getDb, itemStats, listForReview, reviewsFor } from '@are/persistence';
 import { cellSizeFor, renderBoardRows } from '../../lib/board.js';
+import { dnaLines } from '../../lib/dna.js';
 import { ensureBank } from '../../lib/bank.js';
 import ReviewButtons from './ReviewButtons.js';
 
@@ -22,18 +23,6 @@ type StoredDerivation = {
   reasons: { text: string; eliminates: number[] }[];
   whyNot: { option: number; label: string | null; text: string }[];
 };
-type Binding = { op: string; channel: string; axis: string; params: Record<string, unknown> };
-type Ternary = { op: string; axis: string };
-
-function paramText(p: Record<string, unknown>): string {
-  const bits: string[] = [];
-  if (typeof p['delta'] === 'number') bits.push(`Δ=${p['delta']}`);
-  if (Array.isArray(p['values'])) bits.push(`[${(p['values'] as number[]).join(',')}]`);
-  if (typeof p['accel'] === 'number') bits.push(`acel=${p['accel']}`);
-  if (typeof p['boundary'] === 'string') bits.push(String(p['boundary']));
-  return bits.join(' ');
-}
-
 export default function AdminPage() {
   ensureBank();
   const d = getDb();
@@ -52,11 +41,11 @@ export default function AdminPage() {
         const options = x.options as StoredOption[];
         const rows = x.visualRows as number[][];
         const der = x.derivation as StoredDerivation;
-        const prog = x.program as { bindings: Binding[]; ternary?: Ternary };
-        // Un programa conjuntista tiene los bindings vacíos y su lógica en `ternary`.
-        const dna: { text: string }[] = prog.ternary !== undefined
-          ? [{ text: `${prog.ternary.op} @${prog.ternary.axis} (posiciones ocupadas)` }]
-          : prog.bindings.map((b) => ({ text: `${b.op}(${b.channel}) @${b.axis} ${paramText(b.params)}` }));
+        // El ADN lo construye `dnaLines`, que pregunta por las CUATRO clases de
+        // programa. Esta página lo montaba con un `switch` de dos ramas y los
+        // ítems de instrucción y de intruso salían con el panel vacío — justo los
+        // más difíciles de juzgar mirando el tablero.
+        const dna = dnaLines(x.program as RuleProgram).map((text) => ({ text }));
         const stats = itemStats(d, x.id, options.length);
         // `rPbis === null` significa «todavía no se puede saber» (pocos intentos, o
         // todos los que respondieron tenían la misma habilidad). No es lo mismo que
