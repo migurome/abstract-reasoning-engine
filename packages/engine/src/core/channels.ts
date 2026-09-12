@@ -88,17 +88,50 @@ export function channelSize(ch: ItemChannel, layout: Layout): number {
 }
 
 /**
- * Semántica de borde natural de cada canal.
- * `rot` y `slot` son intrínsecamente cíclicos: el material EPSO usa constantemente
- * desplazamientos que reentran por el lado opuesto (doc 02.2).
+ * ¿Es el retículo del canal un CICLO, o una magnitud con extremos?
+ *
+ * La distinción no es aritmética sino perceptiva, y decide qué lecturas puede
+ * proponer el solver. En un ciclo, pasar del último valor al primero es un paso
+ * más: un sector que da la vuelta al anillo, un giro que completa los 360°, el
+ * tono que vuelve de negro a blanco, el relleno que vuelve de sólido a vacío.
+ * En una magnitud no: un octógono que se convierte en triángulo o una figura
+ * enorme que se vuelve diminuta **se leen como un error de dibujo, no como una
+ * regla**. El muestreador ya lo tenía decidido por escrito (`sampleBiaxial` deja
+ * fuera `size` y `sides` por este motivo exacto); lo que faltaba era que el solver
+ * lo supiera también.
+ *
+ * Faltaba de verdad, y se midió: con el hueco interior de `missing_middle` el
+ * solver defendía opciones falsas leyendo `sides` como una progresión ACELERADA
+ * que reentraba por el otro extremo. Eran el 31 % de los intentos, y ninguna de
+ * esas lecturas la haría una persona.
+ *
+ * `tone` y `fill` están dentro a propósito aunque sean escalas ordenadas: blanco →
+ * gris → negro → blanco es un ciclo de tres que el material real usa, y el
+ * muestreador ya los emite así en el papel biaxial.
  */
-export function defaultBoundary(ch: ItemChannel): Boundary {
+export function isCyclicChannel(ch: Channel): boolean {
   switch (ch) {
     case 'rot':
     case 'slot':
-    case 'flip': return 'wrap';
-    default: return 'fail';
+    case 'flip':
+    case 'tone':
+    case 'fill':
+    case 'hatch':
+      return true;
+    // Magnitudes con extremos (`size`, `sides`, `stroke`, `count`) y el alfabeto de
+    // glifos, donde ni siquiera el orden significa nada.
+    default:
+      return false;
   }
+}
+
+/**
+ * Semántica de borde natural de cada canal, derivada de lo anterior.
+ * El material EPSO usa constantemente desplazamientos que reentran por el lado
+ * opuesto en los canales cíclicos (doc 02.2).
+ */
+export function defaultBoundary(ch: ItemChannel): Boundary {
+  return isCyclicChannel(ch) ? 'wrap' : 'fail';
 }
 
 /** Valor del canal de escena `count`. Sólo cuentan los elementos visibles. */

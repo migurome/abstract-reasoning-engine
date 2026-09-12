@@ -26,7 +26,8 @@ import type { Axis, RuleProgram } from '../rules/types.js';
 import type { TernaryOperatorId } from '../rules/ternary.js';
 import type { Rng } from '../core/rng.js';
 
-export type FamilyId = 'series' | 'grid2x2' | 'grid3x3' | 'analogy' | 'setgrid' | 'countgrid';
+export type FamilyId =
+  | 'series' | 'missing_middle' | 'grid2x2' | 'grid3x3' | 'analogy' | 'setgrid' | 'countgrid';
 
 /** Plan de muestreo de una familia ternaria: qué relaciones y con qué celdas. */
 export interface TernaryPlan {
@@ -107,12 +108,43 @@ export interface Family {
   prompt(): string;
 }
 
-/** El carril del eje que termina en la incógnita, si existe. */
-export function laneToUnknown(family: Family, axis: Axis): readonly number[] | null {
+/**
+ * El carril del eje que CONTIENE la incógnita, y en qué posición la tiene.
+ *
+ * Antes devolvía el carril que TERMINABA en la incógnita, que era lo mismo
+ * mientras la incógnita fue siempre la última casilla. `missing_middle` la pone en
+ * el interior, y la diferencia deja de ser cosmética: quien pregunta por este
+ * carril lo hace para saber desde qué celda predecir, y con un hueco interior esa
+ * celda ya no es «la penúltima del carril» sino «la anterior a la incógnita».
+ *
+ * Devolver la posición junto al carril obliga a cada llamante a decir cuál de las
+ * dos cosas quería. Con la firma anterior, el llamante que quisiera el predecesor
+ * escribía `lane[lane.length - 2]` y acertaba por accidente.
+ */
+export function laneToUnknown(
+  family: Family, axis: Axis,
+): { lane: readonly number[]; at: number } | null {
   for (const lane of family.lanes(axis)) {
-    if (lane[lane.length - 1] === family.unknownIndex) return lane;
+    const at = lane.indexOf(family.unknownIndex);
+    if (at >= 0) return { lane, at };
   }
   return null;
+}
+
+/**
+ * ¿Queda la incógnita en el INTERIOR de su carril, con celdas a los dos lados?
+ *
+ * Se pregunta por la GEOMETRÍA del tablero, no por el nombre de la familia. Un
+ * hueco interior cambia lo que hay que hacer para resolver —verificar hacia atrás
+ * y hacia adelante a la vez, en vez de extrapolar— y eso vale para cualquier
+ * familia que lo tenga, presente o futura. La fórmula de dificultad (doc 08.4) lo
+ * cobra con +0,60 por este motivo, y no por ser `missing_middle`.
+ */
+export function unknownIsInterior(family: Family): boolean {
+  return family.axes.some((axis) => {
+    const found = laneToUnknown(family, axis);
+    return found !== null && found.at > 0 && found.at < found.lane.length - 1;
+  });
 }
 
 /** Todos los carriles de todos los ejes que declara la familia. */

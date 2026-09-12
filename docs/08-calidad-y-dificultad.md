@@ -67,11 +67,18 @@ d_struct =  1.20 · nº_lógicas_efectivas       (las que eliminan al menos una 
          +  1.20 · [existe una lógica de coste ≥ 5]   (ACCEL, SECOND_ORDER, MARKER_OP)
          +  0.60 · complejidad_visual_normalizada
          +  1.20 · (1 − distancia_media_distractores) (distractores próximos → más difícil)
-         +  0.60 · [la incógnita es interior]  (familia missing_middle)
+         +  0.60 · [la incógnita es interior]  (hueco con celdas a los dos lados)
          −  1.00 · [alguna lógica es CONST]    (las constantes orientan)
 
 difficulty = recortar(redondear(d_struct − 2.5), 1, 10)
 ```
+
+**El término del hueco interior llegó tarde y conviene decirlo.** Estuvo escrito en esta fórmula
+desde el primer día y **no en el código**, porque hasta la fase 13 ninguna familia lo activaba: en
+las seis anteriores la incógnita cierra su carril. Se implementó al añadir `missing_middle`, y no
+cambia ni un ítem de las familias anteriores. La condición la decide la GEOMETRÍA del tablero —¿hay
+celdas a los dos lados del hueco?— y no el nombre de la familia, porque lo que encarece el ejercicio
+es no poder extrapolar, y eso vale para cualquier familia que lo tenga.
 
 **Dos detalles de calibración, ambos aprendidos midiendo y no supuestos:**
 

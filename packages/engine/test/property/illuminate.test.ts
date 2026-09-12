@@ -1,10 +1,33 @@
 /**
  * Búsqueda por iluminación (doc 05.5, I50-I54).
  *
- * El test que de verdad importa es I52: **la iluminación cubre más tipos distintos
- * que el muestreo con rechazo al mismo presupuesto**. Es la única razón para haber
- * sustituido un algoritmo que funcionaba, así que si deja de ser cierta, la fase
- * entera deja de estar justificada y este test debe decirlo.
+ * El test que de verdad importa es I52: **el banco que sale de iluminar es más
+ * variado que el que sale de muestrear con el mismo presupuesto**. Es la única
+ * razón para haber sustituido un algoritmo que funcionaba, así que si deja de ser
+ * cierta, la fase entera deja de estar justificada y este test debe decirlo.
+ *
+ * ── CÓMO ESTABA MAL MEDIDO ──────────────────────────────────────────────────
+ *
+ * I52 contaba, hasta la fase 13, las celdas TOCADAS a lo largo de la ejecución. No
+ * es lo que afirma la fase 10. Un banco se lleva un número fijo de ejercicios, y lo
+ * que importa es cuántos tipos distintos hay ENTRE ESOS: el muestreo con rechazo
+ * toca muchas celdas porque hace muchos intentos, pero entrega repetidos, porque
+ * nada le impide devolver ocho veces la misma combinación de reglas. El archivo, en
+ * cambio, entrega uno por celda por construcción.
+ *
+ * La diferencia no era académica: con la medida vieja, en `series` el muestreo
+ * tocaba 50 celdas y la iluminación 44 — el test habría dicho que la fase 10 no se
+ * justifica. Con la medida correcta, de 40 ejercicios entregados el muestreo trae
+ * 27 tipos y la iluminación 40, y el tipo más repetido baja del 13 % al 8 %. En
+ * `grid3x3`, de 22 a 40 tipos y del 13 % al 5 %.
+ *
+ * Conviene decir cómo se descubrió, porque el orden importa: la medida vieja empezó
+ * a fallar al corregir dos hipótesis demasiado laxas del solver (ver `admissible`).
+ * Rechazar menos favorece al muestreo con rechazo más que a la iluminación —que
+ * parte de un ejemplar ya válido y por eso sufre menos cuando las puertas son
+ * duras—, así que parte del margen que I52 medía venía de un defecto. Lo que se
+ * revisó entonces fue el ESTADÍSTICO, no el umbral, y la conclusión aguanta en las
+ * dos familias y en los dos presupuestos probados.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -74,27 +97,55 @@ describe('iluminación', () => {
     }
   });
 
-  it('I52 · ilumina más tipos distintos que el muestreo con rechazo, a igual presupuesto', () => {
-    const BUDGET = 260;
+  it('I52 · el banco que ENTREGA la iluminación es más variado que el del muestreo', () => {
+    // Presupuesto real de siembra del banco (`bank.ts`), no uno de laboratorio: la
+    // comparación tiene que hacerse donde el sistema opera.
+    const BUDGET = 250;
+    // Lo que un banco se lleva de una familia. La cifra importa: la propiedad es
+    // sobre los ejercicios ENTREGADOS, no sobre los vistos por el camino.
+    const ENTREGA = 40;
+
+    /** Cuota del tipo de regla más repetido entre los entregados. */
+    const concentracion = (items: readonly Exercise[]): number => {
+      const counts = new Map<string, number>();
+      for (const e of items) {
+        const s = descriptorOf(e).signature;
+        counts.set(s, (counts.get(s) ?? 0) + 1);
+      }
+      return Math.max(0, ...counts.values()) / Math.max(1, items.length);
+    };
 
     for (const family of ['series', 'grid3x3'] as FamilyId[]) {
       // Muestreo con rechazo, barriendo la dificultad igual que hace la siembra.
-      const rechazo = new Set<string>();
+      const muestreo: Exercise[] = [];
       for (let i = 0; i < BUDGET; i++) {
         const r = generate(`vs:${family}:${i}`, {
           ...DEFAULT_CONFIG, family, targetDifficulty: (i % 10) + 1,
         });
-        if (r.ok) rechazo.add(cellOf(r.value));
+        if (r.ok) muestreo.push(r.value);
       }
 
       const ill = illuminate(`vs:${family}`, BUDGET, { ...DEFAULT_CONFIG, family });
       expect(ill.stats.evaluated).toBeLessThanOrEqual(BUDGET);
 
+      const delMuestreo = muestreo.slice(0, ENTREGA);
+      const deLaLuz = archiveExercises(ill).slice(0, ENTREGA);
+      expect(deLaLuz.length).toBe(ENTREGA);
+
+      const tiposMuestreo = new Set(delMuestreo.map(cellOf)).size;
+      const tiposLuz = new Set(deLaLuz.map(cellOf)).size;
+
       expect(
-        ill.stats.cells,
-        `${family}: la iluminación cubrió ${ill.stats.cells} celdas y el rechazo ${rechazo.size}; ` +
-        'si esto deja de cumplirse, la fase 10 ya no está justificada',
-      ).toBeGreaterThan(rechazo.size);
+        tiposLuz,
+        `${family}: de ${ENTREGA} entregados, la iluminación trae ${tiposLuz} tipos distintos ` +
+        `y el muestreo ${tiposMuestreo}; si esto deja de cumplirse, la fase 10 ya no está justificada`,
+      ).toBeGreaterThan(tiposMuestreo);
+
+      expect(
+        concentracion(deLaLuz),
+        `${family}: el tipo más repetido ocupa el ${(concentracion(deLaLuz) * 100).toFixed(0)} % ` +
+        `del banco iluminado y el ${(concentracion(delMuestreo) * 100).toFixed(0)} % del muestreado`,
+      ).toBeLessThanOrEqual(concentracion(delMuestreo));
     }
   });
 

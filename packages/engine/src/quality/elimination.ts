@@ -41,15 +41,34 @@ function projection(scene: Scene, ch: ItemChannel): string {
   return vals.sort((a, b) => a - b).join(',');
 }
 
-/** Celda desde la que predice la lógica `b`, y su posición en el carril. */
+/**
+ * Celda VECINA de la incógnita en el carril de la lógica `b`, y su posición.
+ *
+ * `side` dice de qué lado. `'before'` es la celda desde la que la lógica predice:
+ * la que usa todo el motor. `'after'` sólo existe cuando el hueco es interior, y
+ * sólo la usa la fabricación de distractores: es la celda que mira quien resuelve
+ * un `missing_middle` desde el lado equivocado (doc 07.2, M17).
+ *
+ * `index` es la posición de la celda EN SU CARRIL, no en el tablero. La necesitan
+ * los operadores cuyo paso depende del índice —`ACCEL_PROG` avanza `delta0 +
+ * accel·i`—, y con un hueco interior deja de coincidir con `longitud − 2`.
+ */
+export function neighbourFor(
+  cells: readonly Scene[], family: Family, b: Binding, side: 'before' | 'after',
+): { source: Scene; index: number } | null {
+  const found = laneToUnknown(family, b.axis);
+  if (found === null) return null;
+  const index = side === 'before' ? found.at - 1 : found.at + 1;
+  if (index < 0 || index >= found.lane.length) return null;
+  const source = cells[found.lane[index] as number];
+  return source === undefined ? null : { source, index };
+}
+
+/** Celda desde la que predice la lógica `b`: la anterior a la incógnita. */
 export function predecessorFor(
   cells: readonly Scene[], family: Family, b: Binding,
 ): { source: Scene; index: number } | null {
-  const lane = laneToUnknown(family, b.axis);
-  if (lane === null || lane.length < 2) return null;
-  const prevIdx = lane[lane.length - 2] as number;
-  const source = cells[prevIdx];
-  return source === undefined ? null : { source, index: lane.length - 2 };
+  return neighbourFor(cells, family, b, 'before');
 }
 
 /** Valor que la lógica `b` exige en la celda incógnita. */
@@ -112,10 +131,12 @@ export interface EliminationMatrix {
 export function satisfiesTernary(
   cells: readonly Scene[], family: Family, option: Scene, t: TernaryBinding,
 ): boolean {
-  const lane = laneToUnknown(family, t.axis);
-  if (lane === null || lane.length !== 3) return false;
-  const a = cells[lane[0] as number];
-  const b = cells[lane[1] as number];
+  const found = laneToUnknown(family, t.axis);
+  // La relación es posicional: los dos operandos son las celdas 0 y 1 del carril y
+  // la consecuencia la 2. Con la incógnita en otra posición no está definida.
+  if (found === null || found.lane.length !== 3 || found.at !== 2) return false;
+  const a = cells[found.lane[0] as number];
+  const b = cells[found.lane[1] as number];
   if (a === undefined || b === undefined) return false;
   return ternaryHolds(getTernary(t.op), a, b, option);
 }

@@ -101,7 +101,7 @@ function checkInvariants(e: Exercise): Violation[] {
 }
 
 describe('gauntlet de generación', () => {
-  const FAMILIES: FamilyId[] = ['series', 'grid2x2', 'grid3x3', 'analogy', 'setgrid', 'countgrid'];
+  const FAMILIES: FamilyId[] = ['series', 'missing_middle', 'grid2x2', 'grid3x3', 'analogy', 'setgrid', 'countgrid'];
 
   for (const familyId of FAMILIES) {
     it(`familia ${familyId}: sin violaciones en ningún nivel de dificultad`, () => {
@@ -149,11 +149,15 @@ describe('gauntlet de generación', () => {
         const flat = lanes.flat().sort((a, b) => a - b);
         expect(flat).toEqual(Array.from({ length: f.cellCount }, (_, i) => i));
       }
-      // Algún carril tiene que terminar en la incógnita, o no habría nada que predecir.
-      const endsAtUnknown = f.axes.some((axis) =>
-        f.lanes(axis).some((lane) => lane[lane.length - 1] === f.unknownIndex),
+      // Algún carril tiene que CONTENER la incógnita con al menos una celda antes,
+      // o no habría desde dónde predecir. Antes se exigía que el carril TERMINARA
+      // en ella, que era lo mismo mientras la incógnita fue siempre la última
+      // casilla; `missing_middle` la pone dentro y lo que importa es que tenga
+      // predecesor, no que cierre el carril.
+      const hasPredecessor = f.axes.some((axis) =>
+        f.lanes(axis).some((lane) => lane.indexOf(f.unknownIndex) > 0),
       );
-      expect(endsAtUnknown, `${f.id} no tiene ningún carril que termine en la incógnita`).toBe(true);
+      expect(hasPredecessor, `${f.id} no tiene ningún carril donde predecir la incógnita`).toBe(true);
     }
   });
 

@@ -22,7 +22,7 @@ import { resolveSelector, type Binding, type ErrorLabel } from '../rules/types.j
 import type { RuleProgram } from '../rules/types.js';
 import { laneToUnknown, type Family } from '../families/types.js';
 import { getTernary, slotsOf, ternaryOperators } from '../rules/ternary.js';
-import { predecessorFor } from '../quality/elimination.js';
+import { neighbourFor, predecessorFor } from '../quality/elimination.js';
 
 export interface Candidate {
   readonly scene: Scene;
@@ -99,6 +99,7 @@ function stepBinding(base: Scene, source: Scene, binding: Binding, index: number
 function applyProgramBlind(
   cells: readonly Scene[], family: Family, program: RuleProgram, base: Scene,
   override?: { at: number; binding: Binding | null },
+  side: 'before' | 'after' = 'before',
 ): Scene | null {
   let current = base;
 
@@ -111,7 +112,7 @@ function applyProgramBlind(
       }
       if (getOperator(b.op).kind !== phase) continue;
 
-      const pred = predecessorFor(cells, family, b);
+      const pred = neighbourFor(cells, family, b, side);
       if (pred === null) return null;
 
       const next = stepBinding(current, pred.source, b, pred.index);
@@ -148,10 +149,10 @@ function setCandidates(
   const t = program.ternary;
   if (t === undefined) return;
 
-  const lane = laneToUnknown(family, t.axis);
-  if (lane === null || lane.length !== 3) return;
-  const a = cells[lane[0] as number];
-  const b = cells[lane[1] as number];
+  const found = laneToUnknown(family, t.axis);
+  if (found === null || found.lane.length !== 3 || found.at !== 2) return;
+  const a = cells[found.lane[0] as number];
+  const b = cells[found.lane[1] as number];
   if (a === undefined || b === undefined) return;
 
   // M12 · las otras relaciones DEL MISMO TIPO sobre los mismos operandos. Un ítem
@@ -313,6 +314,24 @@ export function generateCandidates(
 
   // M5 · Inercia: repetir la casilla anterior tal cual.
   push(base, 'LAST_CELL_REPEATED', -1);
+
+  // M17 · Leer el carril desde el lado equivocado.
+  //
+  // Sólo existe con hueco INTERIOR, y es el error propio de esa familia: quien
+  // tiene celdas a los dos lados puede tomar la de la derecha y aplicarle la lógica
+  // hacia adelante, cuando lo que toca es deshacerla hacia atrás. Produce el valor
+  // que iría DESPUÉS del vecino derecho, que es plausible por construcción: cumple
+  // la lógica, sólo que una casilla más allá.
+  //
+  // Sin esto, `missing_middle` hereda exactamente los mismos errores que `series` y
+  // la familia no aporta ningún diagnóstico nuevo, que era medio motivo para
+  // tenerla. La etiqueta es la que ya existía —«aplica la lógica en la dirección
+  // equivocada»— y describe esto literalmente: no hace falta vocabulario nuevo.
+  const after = firstBinding === null || firstBinding === undefined
+    ? null : neighbourFor(cells, family, firstBinding, 'after');
+  if (after !== null) {
+    push(applyProgramBlind(cells, family, program, after.source, undefined, 'after'), 'WRONG_AXIS', -1);
+  }
 
   // M10 · Copiar otra casilla del tablero.
   for (let t = 0; t < cells.length; t++) {

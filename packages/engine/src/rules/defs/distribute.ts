@@ -36,6 +36,12 @@ export const DISTRIBUTE: RuleOperator = {
   kind: 'attr',
   channels: '*',
 
+  // El conjunto de valores sale del propio carril, así que sobre UNO solo la
+  // hipótesis no puede ser falsa: cualquier permutación la cumple. Hace falta otro
+  // carril que repita el mismo conjunto — que es justo lo que dice `describe`,
+  // «una vez en cada fila y en cada columna», y lo que no se estaba exigiendo.
+  needsSeveralLanes: true,
+
   /**
    * Sólo tiene sentido cuando la serie está completa: de un carril entero se lee el
    * conjunto de valores. Con la serie incompleta habría infinitos conjuntos

@@ -14,6 +14,8 @@ import { makeCountGrid } from './defs/countgrid.js';
 
 const ALL: readonly Family[] = [
   makeSeries(5),
+  // `[C1][C2][?][C4][C5]`: cuatro visibles y el hueco en el centro (doc 04, F2).
+  makeSeries(4, 2),
   makeGrid(2, 2),
   makeGrid(3, 3),
   makeAnalogy(),

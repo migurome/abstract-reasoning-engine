@@ -44,6 +44,16 @@ export function evaluate(args: {
   elimination: EliminationMatrix;
   anticue: AnticueReport;
   distractors: readonly Candidate[];
+  /**
+   * ¿Tiene la incógnita celdas a los dos lados? (doc 08.4, término de +0,60).
+   *
+   * Lo decide la geometría del tablero, no el nombre de la familia: quien resuelve
+   * un hueco interior no puede extrapolar, tiene que verificar hacia atrás y hacia
+   * adelante a la vez. Opcional para no romper a los llamantes que evalúan un
+   * tablero suelto; ausente equivale a «la incógnita está al final», que es lo que
+   * ocurría en todas las familias hasta `missing_middle`.
+   */
+  interiorUnknown?: boolean;
 }): QualityReport {
   const { cells, options, keyIndex, program, solve, elimination, anticue, distractors } = args;
   const penalties: { reason: string; amount: number }[] = [];
@@ -127,7 +137,12 @@ export function evaluate(args: {
     0.50 * varying +
     (hasExpensiveRule ? 1.2 : 0) +
     0.60 * Math.min(2, vc / 6) +
-    1.20 * (1 - Math.min(1, meanDist / 14)) -
+    1.20 * (1 - Math.min(1, meanDist / 14)) +
+    // El hueco interior prohíbe extrapolar: hay que cuadrar los dos lados a la vez.
+    // El término estaba escrito en el doc 08.4 desde el principio y no en el código,
+    // porque hasta ahora ninguna familia lo activaba. No cambia ni un ítem de las
+    // seis familias anteriores: en todas ellas la incógnita cierra su carril.
+    (args.interiorUnknown === true ? 0.60 : 0) -
     (hasConst ? 1.0 : 0);
 
   const difficulty = Math.max(1, Math.min(10, Math.round(raw - 2.5)));

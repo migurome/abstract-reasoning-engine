@@ -92,9 +92,15 @@ distractores, ni en el evaluador de calidad.
   candidato debe verificar la regla **hacia atrás y hacia adelante** simultáneamente. Sube la
   dificultad sin subir la complejidad del programa, que es exactamente lo que se quiere para
   generar ítems difíciles pero limpios.
-- **Consecuencia técnica**: los operadores deben ser **invertibles** o al menos verificables
-  bidireccionalmente. `PROGRESSION` con `clamp` no es invertible en los bordes; el generador debe
-  excluir esos casos. Esta familia es, por tanto, el mejor test de corrección del motor.
+- **Consecuencia técnica prevista, y que no se cumplió**: el plan decía que los operadores
+  tendrían que ser **invertibles**. No lo son y no hace falta que lo sean. El tablero se construye
+  entero hacia adelante desde la semilla y luego se **tapa** una casilla, así que nunca hay nada
+  que despejar. La bidireccionalidad no es un requisito de la construcción sino una **propiedad
+  del resultado**, y como tal se mide en vez de suponerse: I56 pone cada opción en el hueco, avanza
+  un paso y comprueba que sólo la clave reproduce la casilla que ya está a la vista. Sobre 171
+  ejercicios, las 171 claves la reproducen y ningún distractor lo consigue.
+- El sí cumplido: **es el mejor test de corrección del motor**. Fue esta familia la que sacó a la
+  luz dos hipótesis demasiado laxas del solver que llevaban ahí desde el principio (doc 06.2).
 
 ### F3 · `grid` — Matriz r×c (cubre 2×2 y 3×3)
 
@@ -150,8 +156,8 @@ distractores, ni en el evaluador de calidad.
 | `analogy` | 3+1 | **Muy baja** | **Muy alto** | 6 | **implementada** |
 | `setgrid` | 8+1 | Alta (2 ejemplos completos) | Medio | 4 | **implementada** |
 | `countgrid` | 8+1 | Alta (2 ejemplos completos) | Bajo | 3 | **implementada** |
-| `missing_middle` | 4+1 | Alta | Bajo | — | fase 8 |
-| `odd_one_out` | 5 | n/a (predicado) | **Muy alto** | — | fase 8 |
+| `missing_middle` | 4+1 | Alta (4 transiciones, sujetas por los dos lados) | Bajo | 3 | **implementada** |
+| `odd_one_out` | 5 | n/a (predicado) | **Muy alto** | — | fase 13 |
 
 La columna "evidencia" es el mejor predictor de problemas: **a menos transiciones observables,
 más estricta debe ser la puerta de unicidad**. `epsilon` es exactamente esa palanca, y la

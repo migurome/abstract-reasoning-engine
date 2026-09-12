@@ -23,7 +23,7 @@
  */
 
 import { canonicalKey } from '../core/canonical.js';
-import { channelSize, getChannel, ITEM_CHANNELS, sceneCount, type ItemChannel } from '../core/channels.js';
+import { channelSize, getChannel, isCyclicChannel, ITEM_CHANNELS, sceneCount, type ItemChannel } from '../core/channels.js';
 import type { Layout, Scene } from '../core/scene.js';
 import { getOperator, inferenceOperators } from '../rules/registry.js';
 import type { Params, RuleOperator } from '../rules/types.js';
@@ -90,11 +90,42 @@ function isFlat(seriesList: readonly (readonly (number | null)[])[]): boolean {
 
 interface Found { op: RuleOperator; params: Params; cost: number }
 
+/**
+ * ¿Es ésta una lectura ADMISIBLE, o una que no dice nada?
+ *
+ * Dos condiciones, y las dos descartan hipótesis que encajan con los datos sin
+ * afirmar nada sobre ellos. Es el filtro que separa «explicar» de «no contradecir»,
+ * y sin él la puerta de unicidad cuenta como rivales lecturas que ninguna persona
+ * haría y que ninguna respuesta podría desmentir.
+ *
+ * **1 · El retículo.** Una hipótesis que reentra por el extremo opuesto sólo es
+ * legible si el retículo es un ciclo. Sobre una magnitud —el tamaño, el número de
+ * lados— «crece hasta desbordar y reaparece por abajo» no es una regla: es un error
+ * de dibujo (ver `isCyclicChannel`).
+ *
+ * **2 · La evidencia.** Un operador que lee sus parámetros de la serie que explica
+ * necesita más de un CARRIL para poder equivocarse (ver `needsSeveralLanes`): el
+ * carril de la incógnita no puede desmentir una hipótesis ajustada a él mismo.
+ *
+ * El operador no tiene por qué saber sobre qué canal corre, y sigue sin saberlo: lo
+ * que se mira aquí es el RETÍCULO y el número de carriles, no el nombre del canal.
+ */
+function admissible(
+  op: RuleOperator, params: Params, cyclic: boolean, nLanes: number,
+): boolean {
+  if (!cyclic && params['boundary'] === 'wrap') return false;
+  if (op.needsSeveralLanes === true && nLanes < 2) return false;
+  return true;
+}
+
 /** Explicación más barata para UNA serie. */
-function cheapestForSeries(series: readonly (number | null)[], size: number): Found | null {
+function cheapestForSeries(
+  series: readonly (number | null)[], size: number, cyclic: boolean, nLanes: number,
+): Found | null {
   let best: Found | null = null;
   for (const op of inferenceOperators()) {
     for (const params of op.inferSeries(series, size)) {
+      if (!admissible(op, params, cyclic, nLanes)) continue;
       if (!op.holdsSeries(series, params, size)) continue;   // cinturón y tirantes
       const cost = op.cost(params);
       if (best === null || cost < best.cost) best = { op, params, cost };
@@ -104,7 +135,10 @@ function cheapestForSeries(series: readonly (number | null)[], size: number): Fo
 }
 
 /** ¿Hay una sola regla que explique TODAS las series a la vez? */
-function sharedExplanation(seriesList: readonly (readonly (number | null)[])[], size: number): Found | null {
+function sharedExplanation(
+  seriesList: readonly (readonly (number | null)[])[], size: number, cyclic: boolean,
+  nLanes: number,
+): Found | null {
   if (seriesList.length === 0) return null;
   let best: Found | null = null;
 
@@ -112,6 +146,7 @@ function sharedExplanation(seriesList: readonly (readonly (number | null)[])[], 
     // Los candidatos salen de la primera serie: si existe una regla común, tiene que
     // explicar también a ésa. Es una poda exacta, no una heurística.
     for (const params of op.inferSeries(seriesList[0] as readonly (number | null)[], size)) {
+      if (!admissible(op, params, cyclic, nLanes)) continue;
       if (!seriesList.every((s) => op.holdsSeries(s, params, size))) continue;
       const cost = op.cost(params);
       if (best === null || cost < best.cost) best = { op, params, cost };
@@ -171,7 +206,8 @@ function observed(s: readonly (number | null)[]): number {
  * tablero a coste 1.
  */
 function costForAxis(
-  seriesList: readonly (readonly (number | null)[])[], size: number,
+  seriesList: readonly (readonly (number | null)[])[], size: number, cyclic: boolean,
+  nLanes: number,
 ): { cost: number; opId: string; params: Params; shared: boolean } | null {
   if (seriesList.length === 0) return null;
 
@@ -186,7 +222,7 @@ function costForAxis(
     return { cost: dataCost, opId: 'DATA', params: {}, shared: false };
   }
 
-  const shared = sharedExplanation(evidential, size);
+  const shared = sharedExplanation(evidential, size, cyclic, nLanes);
   if (shared !== null) {
     return {
       cost: shared.cost + dataCost, opId: shared.op.id, params: shared.params,
@@ -196,7 +232,7 @@ function costForAxis(
 
   let sum = dataCost;
   for (const s of evidential) {
-    const exp = cheapestForSeries(s, size);
+    const exp = cheapestForSeries(s, size, cyclic, nLanes);
     if (exp === null) return null;
     sum += exp.cost + PER_TRACK_SELECTOR_COST;
   }
@@ -225,7 +261,8 @@ function explainSerial(
       const seriesList = family.lanes(axis).map((lane) => lane.map((i) => sceneCount(cells[i] as Scene)));
       if (seriesList.length === 0) continue;
       const maxCount = Math.max(...seriesList.flat());
-      const found = costForAxis(seriesList, maxCount + 3);
+      // El número de elementos es una magnitud: no reentra por el otro extremo.
+      const found = costForAxis(seriesList, maxCount + 3, isCyclicChannel('count'), seriesList.length);
       if (found !== null && (best === null || found.cost < best.cost)) {
         best = { cost: found.cost, opId: found.opId, params: found.params, axis, flat: isFlat(seriesList) };
       }
@@ -245,6 +282,7 @@ function explainSerial(
   for (const ch of ITEM_CHANNELS) {
     if (skip.has(ch)) continue;
     const size = channelSize(ch, layout);
+    const cyclic = isCyclicChannel(ch);
 
     // Cada canal elige SU eje: el más barato que explique todos sus carriles.
     // Es lo que permite que en una matriz el tono siga las filas y el tamaño las
@@ -257,15 +295,19 @@ function explainSerial(
       if (seriesList.length === 0) continue;
       sawAnySeries = true;
 
-      const found = costForAxis(seriesList, size);
+      const found = costForAxis(seriesList, size, cyclic, family.lanes(axis).length);
       if (found !== null && (best === null || found.cost < best.cost)) {
         best = { ...found, axis, flat: isFlat(seriesList) };
       }
 
       // La lectura de CONJUNTO compite en la misma escala: si describir el
       // movimiento del conjunto sale más barato que seguir cada elemento, ésa es
-      // la lectura más simple y es la que una persona hace.
-      const shift = uniformShiftForAxis(cells, family, axis, ch, size);
+      // la lectura más simple y es la que una persona hace. Sólo tiene sentido en
+      // un retículo cíclico, como decía su propia cabecera desde el principio: con
+      // extremos, los elementos no se adelantan unos a otros y el emparejamiento de
+      // coste mínimo no falla, así que no hay nada que arreglar y sí una lectura
+      // ilegible que ofrecer.
+      const shift = cyclic ? uniformShiftForAxis(cells, family, axis, ch, size) : null;
       if (shift !== null && (best === null || shift.cost < best.cost)) {
         best = {
           cost: shift.cost, opId: 'PROGRESSION', params: shift.params,

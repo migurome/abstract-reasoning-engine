@@ -129,6 +129,35 @@ export interface RuleOperator {
   readonly channels: readonly Channel[] | '*';
 
   /**
+   * ¿Necesita esta hipótesis MÁS DE UN CARRIL para poder ser falsa?
+   *
+   * Hay operadores cuyos parámetros se leen de la propia serie que explican, y
+   * entonces sobre un solo carril no afirman nada. `DISTRIBUTE` toma el conjunto de
+   * valores del carril que está mirando, así que «estos k valores aparecen una vez
+   * cada uno» se cumple SIEMPRE en un carril de k valores distintos, diga lo que
+   * diga la casilla que falta. Peor aún para la puerta de unicidad: el solver
+   * infiere los parámetros del tablero CON LA OPCIÓN YA PUESTA, así que la
+   * hipótesis se ajusta a la respuesta que tendría que juzgar.
+   *
+   * Lo que la vuelve falsable es otro CARRIL, no otra traza: un carril distinto no
+   * contiene la incógnita, así que puede desmentir el conjunto de valores. Dos
+   * elementos de la misma fila no sirven —el muestreador les da la misma
+   * orientación inicial y sus series son copias— y ahí estaba la trampa: contar
+   * series parecía equivalente y no lo es. Eso es exactamente un cuadrado latino:
+   * una afirmación sobre varias filas a la vez.
+   *
+   * Sin esta marca, el solver defendía opciones falsas a coste 15 frente a 12 de la
+   * clave: dentro del margen de `series` por un bit, y dentro del de
+   * `missing_middle` —un carril más corto abarata la lectura— en el 16 % de los
+   * intentos. El defecto llevaba ahí desde el principio; lo que hizo la familia
+   * nueva fue sacarlo del margen.
+   *
+   * Lo declara el operador y no lo comprueba el solver mirando nombres, por la
+   * misma razón de siempre: añadir un operador no debe obligar a tocar el núcleo.
+   */
+  readonly needsSeveralLanes?: boolean;
+
+  /**
    * ADELANTE, sólo para operadores estructurales (los que cambian el CONJUNTO de
    * elementos). Los operadores de atributo no lo implementan: su aplicación es
    * genérica y vive en `rules/apply.ts`, derivada de `predict`. Así la aritmética

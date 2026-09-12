@@ -20,7 +20,7 @@ import { getOperator } from '../rules/registry.js';
 import { getTernary, ternaryHolds } from '../rules/ternary.js';
 import type { ErrorLabel, RuleProgram } from '../rules/types.js';
 import { getFamily } from '../families/registry.js';
-import type { Family, FamilyId } from '../families/types.js';
+import { unknownIsInterior, type Family, type FamilyId } from '../families/types.js';
 import { generateCandidates } from '../distract/distractors.js';
 import { selectDistractors } from '../distract/select.js';
 import { buildElimination } from '../quality/elimination.js';
@@ -221,7 +221,22 @@ export function generateFrom(
 
   // ── G5 · Unicidad: el solver reconstruye todo sin ver el ADN ──────────────
   const solve = solveBoard(board, family, optionScenes, keyIndex);
-  if (solve.verdict === 'AMBIGUOUS') return fail('AMBIGUOUS');
+  // El motivo se afina con el detalle: `AMBIGUOUS` tapaba dos diagnósticos muy
+  // distintos —hay otra opción defendible, o la correspondencia entre elementos no
+  // es única— y el histograma de rechazos, que es el instrumento de diagnóstico
+  // principal (doc 05.3), los daba como uno solo.
+  if (solve.verdict === 'AMBIGUOUS') {
+    // Qué canal sostiene la lectura rival, no sólo cuántas hay: sin eso, un rechazo
+    // que apunta a una hipótesis demasiado laxa del catálogo es indistinguible de
+    // uno legítimo. Las dos veces que la puerta resultó estar mal —`wrap` sobre una
+    // magnitud, `DISTRIBUTE` sobre un carril único— se vieron precisamente así.
+    const rival = solve.defensible.find((i) => i !== keyIndex);
+    const worst = rival === undefined ? undefined : solve.explanations[rival]?.channels
+      .filter((c) => c.opId !== 'CONST')
+      .sort((a, b) => b.cost - a.cost)[0];
+    return fail('AMBIGUOUS', `${solve.defensible.length} lecturas defendibles`
+      + (worst === undefined ? '' : `; la rival se apoya en ${worst.channel}:${worst.opId}`));
+  }
   if (solve.verdict === 'UNSOLVABLE') {
     // Qué canal bloqueó la lectura de la clave: sin esto, un rechazo que apunta a
     // un hueco del catálogo de operadores es indistinguible de uno legítimo.
@@ -235,9 +250,14 @@ export function generateFrom(
   const quality = evaluate({
     cells: visible, options: optionScenes, keyIndex, program, solve, elimination, anticue,
     distractors: selection.chosen,
+    interiorUnknown: unknownIsInterior(family),
   });
   if (quality.quality < QUALITY_THRESHOLD[config.strictness]) return fail('LOW_QUALITY');
-  if (quality.ambiguity > AMBIGUITY_THRESHOLD[config.strictness]) return fail('AMBIGUOUS');
+  if (quality.ambiguity > AMBIGUITY_THRESHOLD[config.strictness]) {
+    return fail('AMBIGUOUS', solve.perceptuallyAmbiguous
+      ? 'correspondencia entre elementos ambigua'
+      : `puntuación de ambigüedad ${quality.ambiguity}`);
+  }
 
   // ── Derivación: subproducto de la validación, no un texto inventado ───────
   const reasons = program.ternary !== undefined

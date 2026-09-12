@@ -291,8 +291,8 @@ rechaza nada es indistinguible de una rota hasta que alguien la prueba.
 ```
 I50  mutar conserva el parentesco: cambia una regla, o añade o quita una
 I51  el mismo programa y la misma seed dan el mismo ejercicio
-I52  la iluminación cubre MÁS tipos distintos que el muestreo con rechazo,
-     al mismo presupuesto de evaluaciones
+I52  el banco que ENTREGA la iluminación trae más tipos distintos, y menos
+     concentrados, que el que entrega el muestreo al mismo presupuesto
 I53  el archivo no guarda dos veces el mismo ejercicio
 I54  vaciar el archivo en abanico conserva la cobertura
 I55  vaciar el archivo reparte las dificultades en vez de entregarlas por bloques
@@ -302,6 +302,22 @@ I52 es de otra naturaleza que el resto de este documento: no comprueba una propi
 comprueba que **una decisión de diseño sigue estando justificada**. Sustituir un algoritmo que
 funcionaba sólo se sostiene mientras el nuevo gane, así que si algún día deja de ganar, este test
 debe fallar y decirlo en vez de dejar el código viejo enterrado bajo el nuevo.
+
+**Y en la fase 13 falló, que es exactamente para lo que estaba.** Contaba las celdas TOCADAS a lo
+largo de la ejecución, y eso no es lo que afirma la fase 10. Un banco se lleva un número fijo de
+ejercicios: lo que importa es cuántos tipos distintos hay entre **los entregados**. El muestreo con
+rechazo toca muchas celdas porque hace muchos intentos, pero entrega repetidos; el archivo entrega
+uno por celda por construcción. Con la medida vieja, en `series` el muestreo tocaba 50 celdas y la
+iluminación 44. Con la correcta, de 40 ejercicios entregados el muestreo trae 27 tipos y la
+iluminación 40, y el tipo más repetido baja del 13 % al 8 %.
+
+Conviene registrar cómo salió a la luz, porque el orden importa y es incómodo: la medida vieja
+empezó a fallar al corregir dos hipótesis demasiado laxas del solver (doc 06.2). Rechazar menos
+favorece al muestreo con rechazo más que a la iluminación, así que parte del margen que I52 medía
+venía de un defecto. Revisar un estadístico justo después de que deje de salir el resultado que uno
+quiere es sospechoso por definición; lo que lo sostiene aquí es que el estadístico nuevo mide lo que
+la fase 10 siempre dijo atacar —la CONCENTRACIÓN del banco (riesgo R9)— y que gana en las dos
+familias, en los dos presupuestos y con las dos semillas probadas. El umbral no se tocó.
 
 I50 es el que da sentido a mutar el programa en vez de la seed. Sin localidad —cambio pequeño en el
 genoma, cambio pequeño en el comportamiento— partir de un buen ejemplar no aporta nada, y la

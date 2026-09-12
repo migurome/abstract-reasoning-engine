@@ -165,6 +165,14 @@ inaplicables consumían presupuesto sin llegar al validador. Es un recordatorio 
 recomendación de diseño no se valida sola por ser correcta sobre el papel; si la primera medida
 hubiera bastado, la conclusión habría sido abandonar un algoritmo que funciona.
 
+**Y volvió a pasar en la fase 13, por otra vía.** La medida seguía contando celdas TOCADAS durante
+la ejecución, y eso favorece a quien hace muchos intentos aunque entregue repetidos. Lo que el
+banco se lleva son N ejercicios, y ahí la diferencia es de otro orden: de 40 entregados, el muestreo
+trae 27 tipos distintos en `series` y 22 en `grid 3×3`; el archivo trae 40 en ambas, porque entrega
+uno por celda por construcción. La conclusión de este documento aguanta —mejor de lo que decía la
+medida anterior—, pero el estadístico con el que se defendía no era el correcto. Dos veces seguidas
+el mismo patrón: **la recomendación era buena y la medida no**.
+
 Y una advertencia práctica que este documento no anticipaba: **el archivo hay que saber vaciarlo**.
 Ordenarlo por calidad —lo obvio— concentraba los primeros N en unas pocas celdas y deshacía la
 cobertura recién ganada. Se recorre en abanico, repartiendo las dificultades de una en una y no por

@@ -183,6 +183,49 @@ ambiguo, y eso sólo se detecta si ambas lecturas compiten **en la misma escala 
 práctica las lecturas seriales de un tablero conjuntista salen por encima de 110, muy fuera de
 cualquier margen — pero eso es un resultado medido, no un supuesto de diseño.
 
+### Dos hipótesis que encajaban sin afirmar nada, que descubrió el hueco interior
+
+`H` declara qué lecturas cuentan como rivales, y el valor de la puerta G5 depende por completo de
+que esa declaración sea honesta. Dos de sus hipótesis **no podían ser falsas**, así que encajaban
+con cualquier opción y la defendían gratis. Las dos llevaban ahí desde la fase 2; `missing_middle`
+las sacó a la luz porque su carril tiene una transición menos y eso abarata las dos lo justo para
+cruzar el margen.
+
+**1 · Reentrar por el extremo opuesto en un retículo que no es un ciclo.** El solver proponía leer
+`sides` o `size` como progresiones con `wrap`: el octógono que desborda y reaparece como triángulo,
+la figura enorme que se vuelve diminuta. El muestreador ya tenía decidido por escrito que eso no se
+lee como una regla sino como un error de dibujo —es el motivo por el que `size` y `sides` no pueden
+ser canales biaxiales (doc 05.3)—, pero el solver no lo sabía. Ahora el retículo declara si es un
+**ciclo** (`rot`, `slot`, `flip`, `tone`, `fill`, `hatch`) o una **magnitud con extremos** (`size`,
+`sides`, `stroke`, `count`), y sobre una magnitud las lecturas que reentran no se proponen.
+
+Nota de diseño: la comprobación mira el RETÍCULO, no el nombre del canal, así que la factorización
+`operador × canal` queda intacta. Un operador sigue sin saber si su entero es un tamaño o un tono.
+
+**2 · `DISTRIBUTE` sobre un carril único.** El cuadrado latino dice «estos k valores aparecen una
+vez cada uno **en cada fila y en cada columna**». Con un solo carril no hay «cada», y el operador
+lee su conjunto de valores de la propia serie que está explicando: sobre un carril de k valores
+distintos la hipótesis se cumple **siempre**, diga lo que diga la casilla que falta. Peor para G5:
+el solver infiere los parámetros del tablero **con la opción ya puesta**, de modo que la hipótesis
+se ajustaba a la respuesta que tenía que juzgar.
+
+Lo que la vuelve falsable es otro **carril**, no otra traza —dos elementos de la misma fila llevan
+la misma orientación inicial y sus series son copias—, y ésa es exactamente la diferencia entre
+«no contradice» y «explica». El operador lo declara con `needsSeveralLanes` y el solver lo respeta
+sin mirar nombres.
+
+**Lo que costaban.** En `series`, la lectura rival salía a 15 contra 12 de la clave: dentro del
+margen ε = 3 por un solo bit, y el 4 % de los intentos moría ahí. En `missing_middle`, el carril
+más corto abarata `DISTRIBUTE` en un bit y la proporción subía al **31 %**. Corregidas las dos, la
+aceptación de `series` pasa del 33,0 % al 36,4 % y la de `missing_middle` del 19,7 % al **45,8 %**,
+sin tocar ningún umbral y sin una sola violación de invariante nueva.
+
+**Y una consecuencia que conviene decir, porque va contra el propio proyecto:** rechazar menos
+favorece al muestreo con rechazo más que a la iluminación, que parte de un ejemplar ya válido y
+sufre menos cuando las puertas son duras. Parte del margen que medía I52 —la prueba que justifica
+la fase 10— venía de este defecto. Al corregirlo, la medida vieja dejó de cumplirse, y lo que se
+revisó fue el estadístico y no el umbral (doc 05.5).
+
 ### Dos agujeros en la contabilidad MDL que descubrió la familia conjuntista
 
 Los dos estaban en `costForAxis` y llevaban ahí desde la fase 2. Ninguna de las cuatro familias

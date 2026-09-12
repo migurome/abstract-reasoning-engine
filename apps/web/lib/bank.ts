@@ -12,7 +12,7 @@
 import 'server-only';
 
 import {
-  archiveExercises, DEFAULT_CONFIG, ENGINE_VERSION, featuresOf, illuminate,
+  allFamilies, archiveExercises, DEFAULT_CONFIG, ENGINE_VERSION, featuresOf, illuminate,
   type Exercise, type GenConfig,
 } from '@are/engine';
 import { renderScene } from '@are/render';
@@ -180,7 +180,16 @@ function toSaveInput(e: Exercise): Parameters<typeof saveExercise>[1] {
  * Idempotente: `saveExercise` usa INSERT OR IGNORE y las seeds son deterministas,
  * así que llamarlo dos veces no duplica nada.
  */
-const FAMILIES: FamilyId[] = ['series', 'grid2x2', 'grid3x3', 'analogy', 'setgrid', 'countgrid'];
+/**
+ * Se pregunta al registro en vez de repetir la lista aquí.
+ *
+ * Estaba escrita a mano, y era la única copia de la lista de familias fuera del
+ * motor: al añadir `missing_middle` el laboratorio la ofrecía —usa `allFamilies()`—
+ * y el banco no la sembraba, sin que nada fallase. El criterio del doc 04.4 dice
+ * que añadir una familia no debe obligar a tocar nada fuera de `families/`, y una
+ * lista duplicada lo incumple aunque el día que se escribió estuviera al día.
+ */
+const FAMILIES: readonly FamilyId[] = allFamilies().map((f) => f.id);
 const LEVELS = [2, 4, 6, 8, 10];
 
 /**
