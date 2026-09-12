@@ -122,6 +122,16 @@ export interface IlluminationStats {
   readonly cells: number;
   readonly fromSampling: number;
   readonly fromMutation: number;
+  /**
+   * En qué evaluación se OCUPÓ POR PRIMERA VEZ cada celda.
+   *
+   * Es la curva de descubrimiento, y sin ella el diagnóstico de la fase 14 no
+   * puede decir nada: una celda vacía puede estarlo porque el catálogo de reglas
+   * no sabe llegar ahí —que es información valiosa— o porque el presupuesto se
+   * acabó antes de intentarlo —que no dice nada de nada—. La diferencia se ve en
+   * si la búsqueda seguía encontrando celdas nuevas al terminar o ya no.
+   */
+  readonly firstSeen: ReadonlyMap<string, number>;
   /** Cuántas veces cada mutación colocó o mejoró un ejemplar. */
   readonly wins: Record<string, number>;
 }
@@ -156,9 +166,11 @@ export function illuminate(
   let accepted = 0;
   let fromSampling = 0;
   let fromMutation = 0;
+  const firstSeen = new Map<string, number>();
 
   const place = (e: Exercise, origin: MutationKind | null): boolean => {
     const key = cellKey(describe(e));
+    if (!firstSeen.has(key)) firstSeen.set(key, evaluated);
     const f = fitness(e);
     const occupants = cells.get(key) ?? [];
 
@@ -194,7 +206,7 @@ export function illuminate(
   if (cells.size === 0) {
     return {
       archive: cells,
-      stats: { evaluated, accepted, cells: 0, fromSampling, fromMutation, wins },
+      stats: { evaluated, accepted, cells: 0, fromSampling, fromMutation, firstSeen, wins },
     };
   }
 
@@ -250,7 +262,7 @@ export function illuminate(
 
   return {
     archive: cells,
-    stats: { evaluated, accepted, cells: cells.size, fromSampling, fromMutation, wins },
+    stats: { evaluated, accepted, cells: cells.size, fromSampling, fromMutation, firstSeen, wins },
   };
 }
 

@@ -18,7 +18,8 @@
     "start": "next start apps/web",
     "inspect": "vitest run --config vitest.scripts.config.ts scripts/inspect.test.ts",
     "irt": "vitest run --config vitest.scripts.config.ts scripts/irt.test.ts",
-    "cohorte": "vitest run --config vitest.scripts.config.ts scripts/cohorte.test.ts"
+    "cohorte": "vitest run --config vitest.scripts.config.ts scripts/cohorte.test.ts",
+    "cobertura": "vitest run --config vitest.scripts.config.ts scripts/cobertura.test.ts"
   },
   "devDependencies": {
     "@types/node": "^22.20.2",

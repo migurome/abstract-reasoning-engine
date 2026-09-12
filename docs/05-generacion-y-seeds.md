@@ -201,6 +201,11 @@ MEDICIÓN y no del algoritmo:
   mutaciones que faltaban Y se puso un tope de sorteos, para que el siguiente descuido del mismo
   tipo dé un archivo pequeño en vez de colgar el proceso. I64 lo fija recorriendo **todas** las
   familias del registro, no una lista escrita a mano.
+- **El archivo no sólo produce inventario: también dice qué no sabe producir.** Es la otra mitad
+  del argumento de la fase 10 y tardó cuatro fases en escribirse (doc 10.3, fase 14). Requiere un
+  mapa con ejes ENUMERABLES —el del archivo no lo es, su eje de firma se descubre— y saber separar
+  cuatro motivos distintos por los que una celda puede estar vacía. `npm run cobertura`.
+
 - **Vaciar el archivo por calidad.** Quien consume el archivo se queda con los primeros N, y
   ordenarlos por calidad concentraba esos N en unas pocas celdas: `series` caía de 13 combinaciones
   a 7 y su banda de dificultad de 1-10 a 4-7. El archivo estaba bien; lo que estaba mal era la forma

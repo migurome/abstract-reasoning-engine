@@ -29,3 +29,4 @@ export * from './generate/sampler.js';
 export * from './generate/generator.js';
 export * from './generate/mutate.js';
 export * from './generate/illuminate.js';
+export * from './generate/coverage.js';

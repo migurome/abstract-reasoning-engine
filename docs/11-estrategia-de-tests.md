@@ -375,6 +375,26 @@ hay reparto 4-1 y no se creaba ningún criterio rival, así que la prueba no pro
 precisamente en los ítems difíciles. Ahora iguala el canal en las cinco celdas ANTES de romperlo,
 y así el segundo criterio está garantizado.
 
+## 11.12c Invariantes del diagnóstico del catálogo (fase 14)
+
+```
+I65  una celda declarada INALCANZABLE está vacía en todas las pasadas
+I66  con UNA sola pasada no se declara nada inalcanzable
+I67  las bandas de complejidad cortan donde su documentación dice
+```
+
+Las tres vigilan lo mismo: que el informe **no afirme lo que no puede afirmar**. Un diagnóstico
+que dice «falta un operador» cuando lo que falta es presupuesto hace perder el tiempo en la
+dirección equivocada, y lo hace con la autoridad de una medición — que es peor que no decir nada.
+
+I66 es la que más vale y es la menos vistosa: fija que el comportamiento por defecto sea el
+prudente. Quien llame a `coverageOf` con una sola pasada obtendrá el mapa y ningún veredicto, sin
+tener que haber leído por qué.
+
+I67 protege un eje del mapa. Si los cortes de complejidad se mueven, todos los informes anteriores
+cambian de significado sin avisar; la prueba los ancla construyendo escenas de 1 a 6 figuras y
+comprobando en qué banda caen.
+
 ## 11.13 Calibración psicométrica (`packages/psych`)
 
 Un estimador estadístico no se comprueba como una función normal: no hay una salida correcta que

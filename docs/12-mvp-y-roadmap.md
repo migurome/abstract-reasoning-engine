@@ -447,9 +447,49 @@ intruso se quedaba entre 1 y 5 porque se cobraba sólo el predicado final y no l
 hay que descartar para llegar a él. La segunda se corrigió —la correlación pasó de 0,56 a 0,76— y
 la primera se deja para que la contesten los datos, que es de quien es esa pregunta.
 
+### Fase 14 · Las celdas vacías como diagnóstico del catálogo
+
+Hecha. `npm run cobertura`. El doc 10.3 prometía que un hueco del archivo «señala con precisión qué
+operador nuevo hace falta», y eso es ahora un informe que se ejecuta.
+
+Lo que costó no fue calcularlo: fue **conseguir que no mintiera**. Tres versiones intermedias
+producían informes convincentes y falsos, y las tres están contadas en el doc 10.3 porque el
+patrón se repite en este proyecto:
+
+1. **En el mapa del archivo, «celda vacía» no está definido**, porque su eje de firma es una cadena
+   descubierta y no se puede enumerar lo que nunca se ha visto. El diagnóstico necesitaba un mapa
+   con ejes enumerables a priori.
+2. **Los cortes del eje visual estaban donde no separaban nada**: puestos mirando la fórmula, no la
+   distribución real, dejaban el 90 % de los ítems en una sola banda.
+3. **Una celda vacía tiene cuatro motivos y sólo uno es información.** El cuarto —lo prohíbe
+   `GenConfig.maxItems`, no el catálogo— no estaba previsto y afectaba a seis familias.
+
+Y el criterio para distinguir «no puede» de «no llegó» falló dos veces: con una pasada, y con dos
+de presupuesto creciente. **Lo que domina es la semilla, no el presupuesto**, que es lo que I52 ya
+había enseñado en la fase 13 y que no supe aplicar aquí hasta tropezar otra vez. La versión que se
+queda replica con tres semillas independientes y sólo afirma lo que las tres confirman.
+
+**Lo que el diagnóstico dice hoy**, con tres pasadas de 600 evaluaciones por familia:
+
+| | Cuántas | Qué piden |
+|---|---|---|
+| Celdas inalcanzables | 3 | un operador **más caro que no añada figuras** |
+| Niveles que las familias saltan | 8 | palancas **con más pasos** |
+| Huecos sin veredicto | 6 | más **presupuesto** de búsqueda |
+
+Las tres inalcanzables son de `odd_one_out` —dificultad 9 y 10 con complejidad baja, y 10 con
+media— y la cuenta viene con ellas: haría falta coste activo ≈ 12,8 y el operador más caro del
+catálogo cuesta 10. Los ocho saltos son de `countgrid` (no produce 7, 8 ni 9) y de `odd_one_out`
+(no produce 5, 6 ni 7 en complejidad baja), y explican **medido** el r = 0,56 de `countgrid` que
+el doc 12.5 tenía como indicador incumplido: no le falta potencia, le faltan pasos.
+
+Conviene subrayar lo que esto es y lo que no es. No es una lista de tareas obligatorias: es la
+primera vez que el sistema puede decir qué NO sabe hacer sin que nadie lo intuya. Y viene con una
+propiedad que las pruebas fijan (I65-I67): **con una sola pasada no afirma nada**.
+
 | Fase | Contenido |
 |---|---|
-| 14 | Celdas vacías del archivo como diagnóstico del catálogo de reglas (doc 10.3) |
+| 15 | Cerrar los huecos que la fase 14 señala: un predicado de figura única (`odd_one_out`) y más pasos en la palanca de `countgrid` |
 
 ## 12.6 Repaso de errores (posterior a la fase 12)
 

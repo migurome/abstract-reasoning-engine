@@ -153,6 +153,76 @@ combinación no es alcanzable con el conjunto de operadores actual, y señala co
 operador nuevo hace falta. El algoritmo de búsqueda se convierte así en una herramienta de
 diagnóstico del propio catálogo de reglas.
 
+### Eso se implementó en la fase 14, y llegar a que dijera la verdad costó tres intentos
+
+`npm run cobertura`. Lo que hay que contar no es que funcione, sino **por qué casi no funcionó**,
+porque las tres versiones intermedias producían informes convincentes y falsos.
+
+**Primero: en el mapa del archivo, «celda vacía» no está definido.** Su clave es
+`dificultad|lógicas|firma` y la firma es una cadena DESCUBIERTA del programa, no un valor de una
+lista. No se puede enumerar lo que nunca se ha visto, así que no hay forma de saber qué celdas
+faltan; con ese descriptor la única pregunta contestable es «cuántas se han tocado», que es lo que
+se venía midiendo. El diagnóstico necesita un mapa con ejes **enumerables a priori**: dificultad
+1–10 × complejidad visual en tres bandas, que es exactamente el del ejemplo de arriba.
+
+**Segundo: los cortes del eje visual estaban donde no separaban nada.** Los puse mirando la
+fórmula (`0,6 · min(2, vc/6)`, que satura en 12) y corté en 6 y 12; medido, la complejidad visual
+real de este motor va de 2,3 a 8,3, así que el 90 % de los ítems caía en «baja» y la banda «alta»
+salía vacía en las ocho familias. Ahora los cortes están en la unidad que la métrica mide —figuras
+por casilla: 1–2, 3–4, 5 o más— y son absolutos, no cuantiles, porque un corte definido sobre la
+distribución observada se mueve con ella y cambia el significado de todos los informes anteriores
+sin que nadie lo note.
+
+**Tercero, y el que más costó: una celda vacía tiene CUATRO motivos posibles y sólo uno es
+información.**
+
+| Motivo | Qué pide | Cómo se distingue |
+|---|---|---|
+| El catálogo no llega | un operador **más caro** | por encima del techo, vacía en todas las pasadas |
+| No se buscó bastante | **presupuesto** | la búsqueda seguía descubriendo al terminar |
+| Lo prohíbe la configuración | cambiar `maxItems` | la banda entera vacía y pide más figuras de las permitidas |
+| La familia salta el nivel | palancas **más finas** | por debajo del techo de la familia |
+
+El cuarto no estaba previsto y salió al medir: la banda «alta» necesita cinco figuras por casilla y
+`GenConfig.maxItems` vale 4, así que estaba vacía en seis familias por un tope de configuración sin
+ninguna relación con los operadores. Habría sido facilísimo leerlo como «falta un operador que
+recargue la casilla».
+
+Y el criterio para separar (1) de (2) falló dos veces:
+
+- Con **una** pasada, `odd_one_out` se declaraba saturado a las 700 evaluaciones —última celda
+  nueva en la 300— y el informe afirmaba **siete** celdas inalcanzables. A 2.500 seguía
+  descubriendo hasta la 842 y quedaban tres: la curva de descubrimiento se aplana un rato y luego
+  sigue.
+- Con **dos** pasadas de presupuesto creciente tampoco: una decía que la banda baja de esa familia
+  llegaba a dificultad 4 y otra, con otra semilla, que llegaba a 8. **Lo que domina no es el
+  presupuesto sino la semilla**, que es precisamente lo que I52 ya había enseñado con el recuento
+  de celdas y que no supe aplicar aquí hasta tropezar otra vez.
+
+La versión que se queda replica con **tres semillas independientes**, estima el techo sobre la
+unión y sólo declara inalcanzable lo que las tres dejan vacío. Y con una sola pasada no declara
+nada: el valor por defecto tiene que ser el prudente, porque es el que se usa sin leer.
+
+### Lo que el diagnóstico dice hoy
+
+Con tres pasadas de 600 evaluaciones por familia, **tres celdas inalcanzables**, todas de la misma
+familia y todas con la misma lectura:
+
+> `odd_one_out`, dificultad 9 y 10 con complejidad visual baja: el catálogo llega a 8. Haría falta
+> una lectura de coste activo de unos 12,8 y el operador más caro que existe cuesta 10. **Falta un
+> predicado caro que no añada figuras.**
+
+Eso es la promesa de este documento cumplida al pie de la letra, y además es accionable: los
+criterios baratos del intruso se leen de un vistazo y los caros —paridad, simetría de la
+disposición— necesitan varias figuras para ser visibles. Lo que falta es un predicado abstracto
+sobre UNA figura: que su número de lados coincida con algo suyo, que tenga eje de simetría propio.
+
+Y **ocho niveles que las familias saltan** —`countgrid` no produce 7, 8 ni 9; `odd_one_out` no
+produce 5, 6 ni 7 en complejidad baja—, que piden lo contrario: no un operador más caro, porque
+subir el coste mueve el hueco en vez de rellenarlo, sino palancas con más pasos. Es el mismo
+diagnóstico que explica el r = 0,56 de `countgrid` en el doc 12.5, y ahora sale de una medición en
+vez de de una sospecha.
+
 ### Lo que la medición confirmó, y lo que corrigió
 
 La predicción de este documento se cumplió: a igual presupuesto, la iluminación cubre más tipos

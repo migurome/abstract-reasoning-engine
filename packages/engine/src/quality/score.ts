@@ -35,6 +35,31 @@ export interface QualityReport {
   readonly meanDistractorDistance: number;
 }
 
+/**
+ * Pesos de la dificultad a priori (doc 08.4, fase A).
+ *
+ * Estaban escritos dentro de la fórmula, que es donde deben estar mientras nadie
+ * más los necesite. Se sacan aquí porque el diagnóstico del catálogo de reglas
+ * (fase 14) tiene que INVERTIR la fórmula para decir cuánto coste haría falta para
+ * alcanzar una dificultad que hoy no se alcanza, y dos copias de los mismos
+ * coeficientes divergirían en el primer recalibrado — que es el fallo que este
+ * proyecto se ha encontrado ya varias veces y siempre en silencio.
+ *
+ * Cambiar un número de aquí cambia la escala de dificultad del banco entero, con
+ * lo que deja de ser comparable con lo ya calibrado. No se toca sin medir.
+ */
+export const DIFFICULTY_WEIGHTS = {
+  rules: 1.2,
+  activeMdl: 0.55,
+  varyingChannels: 0.5,
+  expensiveRule: 1.2,
+  visual: 0.6,
+  closeDistractors: 1.2,
+  interiorUnknown: 0.6,
+  constRule: 1.0,
+  offset: 2.5,
+} as const;
+
 export function evaluate(args: {
   cells: readonly Scene[];
   options: readonly Scene[];
@@ -147,20 +172,20 @@ export function evaluate(args: {
   const mdlActive = Number.isFinite(solve.mdlActiveMin) ? solve.mdlActiveMin : 4;
 
   const raw =
-    1.2 * effectiveRules +
-    0.55 * mdlActive +
-    0.50 * varying +
-    (hasExpensiveRule ? 1.2 : 0) +
-    0.60 * Math.min(2, vc / 6) +
-    1.20 * (1 - Math.min(1, meanDist / 14)) +
+    DIFFICULTY_WEIGHTS.rules * effectiveRules +
+    DIFFICULTY_WEIGHTS.activeMdl * mdlActive +
+    DIFFICULTY_WEIGHTS.varyingChannels * varying +
+    (hasExpensiveRule ? DIFFICULTY_WEIGHTS.expensiveRule : 0) +
+    DIFFICULTY_WEIGHTS.visual * Math.min(2, vc / 6) +
+    DIFFICULTY_WEIGHTS.closeDistractors * (1 - Math.min(1, meanDist / 14)) +
     // El hueco interior prohíbe extrapolar: hay que cuadrar los dos lados a la vez.
     // El término estaba escrito en el doc 08.4 desde el principio y no en el código,
     // porque hasta ahora ninguna familia lo activaba. No cambia ni un ítem de las
     // seis familias anteriores: en todas ellas la incógnita cierra su carril.
-    (args.interiorUnknown === true ? 0.60 : 0) -
-    (hasConst ? 1.0 : 0);
+    (args.interiorUnknown === true ? DIFFICULTY_WEIGHTS.interiorUnknown : 0) -
+    (hasConst ? DIFFICULTY_WEIGHTS.constRule : 0);
 
-  const difficulty = Math.max(1, Math.min(10, Math.round(raw - 2.5)));
+  const difficulty = Math.max(1, Math.min(10, Math.round(raw - DIFFICULTY_WEIGHTS.offset)));
 
   void keyIndex;
   return {
