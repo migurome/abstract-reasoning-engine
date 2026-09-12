@@ -13,7 +13,7 @@
  * MOTIVO, que es justo lo que se quiere inspeccionar en un laboratorio.
  */
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { DEFAULT_CONFIG, allFamilies, generate, type FamilyId, type RejectReason } from '@are/engine';
 import { renderScene } from '@are/render';
 import { cellSizeFor, renderBoardRows } from '../../lib/board.js';
@@ -64,6 +64,18 @@ export default function StudioClient() {
 
   const { r, ms } = result;
 
+  // La cifra de milisegundos NO puede salir en el HTML del servidor. Esta página se
+  // pre-renderiza allí, así que `generate()` corre dos veces: una en Node y otra al
+  // hidratar. El ejercicio sale idéntico —la seed lo garantiza—, pero el CRONÓMETRO
+  // no: son dos máquinas distintas. React compara los dos textos, encuentra «63,9»
+  // donde el cliente midió «23,0» y descarta el árbol hidratado.
+  //
+  // Publicar la medida del servidor tampoco sería honesto: la frase promete el
+  // tiempo del navegador, y ésa es justo la que no se está midiendo. Se pinta
+  // después de montar, cuando `ms` ya vale lo que dice valer.
+  const [hydrated, setHydrated] = useState(false);
+  useEffect(() => { setHydrated(true); }, []);
+
   return (
     <>
       <div className="card">
@@ -108,7 +120,9 @@ export default function StudioClient() {
           </div>
         </div>
         <p className="small" style={{ margin: 0 }}>
-          Generado y validado en el navegador en {ms.toFixed(1)} ms — mismo motor que usa el servidor.
+          {hydrated
+            ? `Generado y validado en el navegador en ${ms.toFixed(1)} ms — mismo motor que usa el servidor.`
+            : 'Generado y validado en el navegador — mismo motor que usa el servidor.'}
         </p>
       </div>
 
