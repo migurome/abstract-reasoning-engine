@@ -5,7 +5,7 @@
  * las reglas devuelven escenas nuevas, nunca mutan la entrada.
  */
 
-import type { GlyphKind } from './lattices.js';
+import { isFillableKind, type GlyphKind } from './lattices.js';
 
 // ─── Anclajes ───────────────────────────────────────────────────────────────
 
@@ -113,9 +113,43 @@ export function occupiedSlots(scene: Scene): ReadonlySet<number> {
   return s;
 }
 
-/** Un elemento sin borde y sin relleno es invisible: no cuenta como elemento. */
+/**
+ * Atributos del INTERIOR que de verdad se ven.
+ *
+ * El interior de una figura sólo es observable si se dan tres condiciones a la vez
+ * y son simétricas entre sí: el glifo admite relleno, hay densidad de relleno, y el
+ * tono no es blanco. Faltando cualquiera de las tres, el interior queda del color
+ * del fondo y ni el relleno ni el tono se pueden distinguir. Y la trama no se ve ni
+ * sobre el vacío ni sobre el sólido.
+ *
+ * Está aquí, en una función, porque hasta la auditoría del doc 13 estaba escrito
+ * DOS VECES con dos alcances distintos: la canonicalización lo aplicaba entero y el
+ * emparejamiento de elementos comparaba los atributos en crudo. El resultado medido
+ * era que dos figuras con la MISMA clave canónica —idénticas en pantalla— tenían
+ * distancia 8. El módulo que decide «qué objeto es cuál» no puede tener una noción
+ * de «misma figura» distinta de la del módulo que decide «misma figura».
+ */
+export function observableInterior(item: Item): { fill: number; tone: number; hatch: number } {
+  const { fill, tone, hatch } = item.attrs;
+  const inked = isFillableKind(item.glyph.kind) && fill !== 0 && tone !== 0;
+  if (!inked) return { fill: 0, tone: 0, hatch: 0 };
+  return { fill, tone, hatch: fill === 4 ? 0 : hatch };
+}
+
+/**
+ * ¿Dibuja este elemento algo?
+ *
+ * Un elemento sin borde y con el interior invisible no pinta nada, y entonces no es
+ * un elemento: es un hueco con atributos. La versión anterior preguntaba
+ * `stroke > 0 || fill > 0`, que no es lo mismo — un elemento sin trazo, con relleno
+ * sólido y tono blanco cumple esa condición y no se ve, así que contaba como
+ * elemento y aparecía en la clave canónica como un fantasma. No era alcanzable hoy
+ * (ningún muestreador toca `stroke`), pero la condición correcta cuesta lo mismo.
+ */
 export function isVisible(item: Item): boolean {
-  return item.attrs.stroke > 0 || item.attrs.fill > 0;
+  if (item.attrs.stroke > 0) return true;
+  const { fill } = observableInterior(item);
+  return fill > 0;
 }
 
 export function visibleItems(scene: Scene): readonly Item[] {

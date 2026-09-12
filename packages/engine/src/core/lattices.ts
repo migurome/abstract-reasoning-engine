@@ -33,6 +33,19 @@ export const GLYPH_ALPHABET = [
 ] as const;
 export type GlyphKind = (typeof GLYPH_ALPHABET)[number];
 
+/**
+ * ¿Admite este tipo de glifo relleno, o se dibuja sólo con trazo?
+ *
+ * Vive aquí y no en la capa de apariencia porque sólo depende del TIPO, y así lo
+ * pueden usar tanto `scene.ts` (para decidir si un elemento dibuja algo) como
+ * `canonical.ts` (para decidir si el relleno es observable) sin que ninguna de las
+ * dos dependa de la otra. Cuando la respuesta estaba sólo arriba, la capa de abajo
+ * tenía su propia versión aproximada y las dos se separaron sin que nada fallase.
+ */
+export function isFillableKind(kind: GlyphKind): boolean {
+  return kind !== 'line' && kind !== 'cross' && kind !== 'arrow' && kind !== 'arc';
+}
+
 /** Número de lados de un polígono (canal `sides`). El índice ES el número de lados. */
 export const SIDES_MIN = 3;
 export const SIDES_MAX = 8;

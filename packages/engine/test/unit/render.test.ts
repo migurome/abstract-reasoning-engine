@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { renderScene, renderUnknown } from '../../../render/src/svg.js';
 import { makeItem, slotCount, type Scene } from '../../src/core/scene.js';
-import { SIZE, STROKE } from '../../src/core/lattices.js';
+import { GLYPH_ALPHABET, SIZE, STROKE } from '../../src/core/lattices.js';
 import { coverage, inkOf, iou } from './raster.js';
 import { canonicalKey } from '../../src/core/canonical.js';
 import { generate, DEFAULT_CONFIG } from '../../src/generate/generator.js';
@@ -171,6 +171,56 @@ describe('renderer SVG', () => {
     // idénticas por más que el motor las crea diferentes.
     expect(canonicalKey(scene(0))).not.toBe(canonicalKey(scene(1)));
     expect(iou(coverage(renderScene(scene(0))), coverage(renderScene(scene(1))))).toBeLessThan(0.97);
+  });
+
+  it('I68 · clave y píxeles coinciden sobre TODO el grupo de rotación y reflexión', () => {
+    // I33 e I34 comprueban la coherencia símbolo/píxel sobre casos elegidos a mano.
+    // Ésta la comprueba EXHAUSTIVAMENTE sobre el espacio entero en el que la
+    // canonicalización toma decisiones geométricas: los diez glifos, los 24 giros y
+    // los dos reflejos. 480 escenas, 11.040 parejas por glifo.
+    //
+    // Existe porque ahí había un defecto en las DOS direcciones a la vez, en seis de
+    // los diez glifos, y ninguna prueba lo veía. `flip` se dibuja como
+    // `rotate(...) scale(-1 1)`, que en SVG significa reflejar primero y girar
+    // después; la canonicalización aplicaba la identidad del grupo diédrico en el
+    // orden contrario. Además, la flecha resultó tener eje de simetría horizontal
+    // —su reflejo es media vuelta— y el modelo no lo contemplaba.
+    //
+    // La rama estaba muerta porque nada pone `flip` a 1. Muerta por accidente, no
+    // por diseño: el día que una regla use el canal, esta prueba es lo que impide
+    // que el usuario vea dos opciones idénticas.
+    const fallos: string[] = [];
+
+    for (const kind of GLYPH_ALPHABET) {
+      const casos: { rot: number; flip: 0 | 1; key: string; grid: Uint8Array }[] = [];
+      for (let rot = 0; rot < 24; rot++) {
+        for (const flip of [0, 1] as const) {
+          const s: Scene = {
+            layout: { kind: 'ring', n: 8 },
+            items: [makeItem('a', { kind, n: 5 }, 2, { rot, flip, size: 3, tone: 2, fill: 4, stroke: 2 })],
+          };
+          casos.push({ rot, flip, key: canonicalKey(s), grid: coverage(renderScene(s)) });
+        }
+      }
+
+      for (let i = 0; i < casos.length; i++) {
+        for (let j = i + 1; j < casos.length; j++) {
+          const a = casos[i] as (typeof casos)[number];
+          const b = casos[j] as (typeof casos)[number];
+          const v = iou(a.grid, b.grid);
+          const dónde = `${kind} (rot ${a.rot}, flip ${a.flip}) vs (rot ${b.rot}, flip ${b.flip})`;
+
+          if (v > 0.98 && a.key !== b.key) {
+            fallos.push(`${dónde}: se ven IGUALES (IoU ${v.toFixed(3)}) y tienen claves distintas`);
+          }
+          if (a.key === b.key && v <= 0.98) {
+            fallos.push(`${dónde}: misma clave y se ven DISTINTOS (IoU ${v.toFixed(3)})`);
+          }
+        }
+      }
+    }
+
+    expect(fallos.slice(0, 6)).toEqual([]);
   });
 
   it('I34 · ninguna pareja de opciones se ve igual, en ninguna familia', () => {

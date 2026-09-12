@@ -87,15 +87,19 @@ export function selectDistractors(
     if (labelSet.size !== combo.length) continue;
 
     // ── Puntuación ────────────────────────────────────────────────────────
+    //
+    // La variedad de etiquetas NO entra aquí, y no por olvido: la restricción dura
+    // de arriba ya exige que las cuatro sean distintas, así que su recuento vale
+    // `k` en todas las combinaciones que llegan hasta este punto. Estaba sumado
+    // como `3,0 · etiquetas` y era una constante: no cambiaba ningún orden y hacía
+    // creer que la diversidad se estaba optimizando cuando ya estaba garantizada.
     const plaus = combo.reduce((a, c) => a + c.plausibility, 0);
-    const labels = new Set(combo.map((c) => c.label)).size;
     const dists = combo.map((c) => c.distance).sort((a, b) => a - b);
     const spread = (dists[dists.length - 1] as number) - (dists[0] as number);
     const randomFoils = combo.filter((c) => c.label === 'LOCAL_PERTURBATION').length;
 
     const score =
       1.0 * plaus +
-      3.0 * labels +
       0.8 * Math.min(spread, 12) -
       4.0 * randomFoils -
       2.0 * anticue.distractorSingletons.length;

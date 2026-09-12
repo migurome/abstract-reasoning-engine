@@ -129,6 +129,64 @@ export function programKindOf(p: RuleProgram): 'serial' | 'ternary' | 'marker' |
   return 'serial';
 }
 
+/**
+ * FIRMA del programa: qué combinación de lógicas usa, en una cadena.
+ *
+ * ── POR QUÉ ESTÁ AQUÍ Y NO EN CADA SITIO QUE LA NECESITA ────────────────────
+ *
+ * Porque la escribieron dos veces y las dos se quedaron cortas. La misma pregunta
+ * —«¿qué clase de lógica es ésta?»— la contestaban el descriptor del archivo
+ * (`illuminate.describe`) y el almacenamiento (`rule_signature`), cada uno con su
+ * `switch`, y ninguno de los dos conocía las clases que añadió la fase 13. El
+ * síntoma es silencioso: se cae en el caso serial, `bindings` está vacío, y la
+ * firma sale como la cadena VACÍA.
+ *
+ * En el archivo eso metía todos los ítems de una clase en la misma celda del mapa.
+ * En el almacenamiento fue peor, porque `rule_signature` alimenta el tope de
+ * sobreexposición (riesgo R9): como todos los ítems de intruso compartían la firma
+ * vacía, el tope los trataba como UN solo tipo y el banco guardaba **4 de los 15**
+ * que le tocaban. Una familia entera servida al 27 %, sin que nada fallase.
+ *
+ * `layout` es opcional porque los dos llamantes quieren cosas distintas y las dos
+ * son legítimas: el mapa del archivo agrupa por lógica, y el almacenamiento
+ * distingue además la disposición.
+ *
+ * Que la disposición cuente para una relación conjuntista no es un adorno, y viene
+ * de una medición anterior: la firma tiene que capturar «qué hace que este
+ * ejercicio se parezca a aquél», y con sólo cuatro operadores conjuntistas —dos en
+ * el tramo alto— daba 2 valores distintos en 75 ejercicios, así que el tope de
+ * sobreexposición medía algo que no era el problema. Lo que de verdad distingue dos
+ * ítems conjuntistas es la forma de la rejilla: un XOR sobre cuatro posiciones y
+ * otro sobre nueve no se parecen en nada al resolverlos. Incluirla subió el
+ * recuento a trece combinaciones reales.
+ */
+export function programSignature(p: RuleProgram, layout?: Layout): string {
+  if (p.ternary !== undefined) {
+    if (layout === undefined) return p.ternary.op;
+    const shape = layout.kind === 'grid' ? `${layout.rows}x${layout.cols}`
+      : layout.kind === 'row' ? `fila${layout.n}`
+      : layout.kind;
+    return `${p.ternary.op}@${shape}`;
+  }
+  if (p.marker !== undefined) {
+    const m = p.marker;
+    return `MARKER:${m.signal}>${m.target}x${m.states.length}`;
+  }
+  if (p.invariant !== undefined) return `INVARIANT:${p.invariant.feature}`;
+  return p.bindings.map((b) => `${b.op}:${String(b.channel)}`).sort().join('+');
+}
+
+/**
+ * Cuántas lógicas EFECTIVAS declara el programa.
+ *
+ * Las tres clases que no son serial tienen una sola lógica y cero `bindings`, así
+ * que contar `bindings.length` las dejaba a cero — y con ella la ficha de revisión
+ * mostraba un ADN en blanco y el banco guardaba `n_rules = 0`.
+ */
+export function programRuleCount(p: RuleProgram): number {
+  return programKindOf(p) === 'serial' ? p.bindings.length : 1;
+}
+
 export interface Ctx {
   readonly layout: Layout;
   /** Celdas ya construidas del eje actual. La nueva celda será la `history.length`. */

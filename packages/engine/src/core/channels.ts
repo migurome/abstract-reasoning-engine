@@ -8,7 +8,7 @@
 import { GLYPH_ALPHABET, LATTICE_SIZE, SIDES_MAX, SIDES_MIN } from './lattices.js';
 import type { Boundary } from './lattices.js';
 import type { Item, Layout, Scene } from './scene.js';
-import { slotCount, withAttrs, withGlyph, withSlot } from './scene.js';
+import { slotCount, visibleItems, withAttrs, withGlyph, withSlot } from './scene.js';
 
 /** Canales por ítem (los que un operador unario puede recorrer). */
 export const ITEM_CHANNELS = [
@@ -134,9 +134,17 @@ export function defaultBoundary(ch: ItemChannel): Boundary {
   return isCyclicChannel(ch) ? 'wrap' : 'fail';
 }
 
-/** Valor del canal de escena `count`. Sólo cuentan los elementos visibles. */
+/**
+ * Valor del canal de escena `count`. Sólo cuentan los elementos visibles.
+ *
+ * Delega en `isVisible` en vez de repetir el predicado. Había DOS funciones
+ * `sceneCount` en el motor —ésta, con el predicado escrito a mano, y otra en
+ * `quality/metrics.ts` que llamaba a `visibleItems`— y seis módulos importaban una
+ * y uno la otra. Coincidían, así que no fallaba nada; es la clase de duplicación
+ * que se descubre el día que alguien corrige una de las dos.
+ */
 export function sceneCount(scene: Scene): number {
-  return scene.items.filter((i) => i.attrs.stroke > 0 || i.attrs.fill > 0).length;
+  return visibleItems(scene).length;
 }
 
 /** Proyección de una escena sobre un canal: el vector de valores observados, ordenado. */

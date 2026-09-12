@@ -395,6 +395,30 @@ I67 protege un eje del mapa. Si los cortes de complejidad se mueven, todos los i
 cambian de significado sin avisar; la prueba los ancla construyendo escenas de 1 a 6 figuras y
 comprobando en qué banda caen.
 
+## 11.12d Invariantes de la auditoría (doc 13)
+
+```
+I68  clave y píxeles coinciden sobre TODO el grupo de rotación y reflexión
+I69  misma clave canónica implica distancia CERO
+I70  todo canal tiene retículo finito en todo layout
+I71  un ítem retirado NO se sirve, por ninguna vía
+I72  la retirada tiene vuelta atrás, y un revisor puede ejercerla
+I73  la exclusión se respeta: nadie repite ejercicio en una sesión
+I74  la habilidad se mueve con los intentos; un abandono no cuenta
+I75  TODA familia guarda una firma no vacía y al menos una lógica
+```
+
+I68 e I69 son las dos que más dicen sobre cómo fallan los tests de este proyecto. La creencia
+equivocada que I68 corrige **estaba fijada por un test anterior**, y ese test comparaba dos claves
+canónicas entre sí: el módulo consigo mismo. Un test así no puede detectar que el módulo entero
+está equivocado, sólo que es coherente. I68 compara contra PÍXELES, que es la única referencia
+externa que tiene esa capa. I69 hace lo mismo entre dos módulos: la canonicalización y el
+emparejamiento decidían «misma figura» con criterios distintos y nada los confrontaba.
+
+I71-I75 son las primeras de `packages/persistence`, que tenía cero y estaba fuera de `npm test`.
+I75 es la que más valor tiene por línea: recorre todas las familias del registro comprobando que
+la firma guardada diga algo, y el defecto que fija había dejado una familia entera servida al 27 %.
+
 ## 11.13 Calibración psicométrica (`packages/psych`)
 
 Un estimador estadístico no se comprueba como una función normal: no hay una salida correcta que

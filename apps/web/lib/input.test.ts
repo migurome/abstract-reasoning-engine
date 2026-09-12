@@ -8,7 +8,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { boundedInt, LIMITS, opaqueId, opaqueIdList } from './input.js';
+import { boundedInt, boundedText, LIMITS, opaqueId, opaqueIdList } from './input.js';
 
 describe('entrada del cliente', () => {
   it('rechaza números que contaminarían las métricas sin dar error', () => {
@@ -38,6 +38,18 @@ describe('entrada del cliente', () => {
     expect(opaqueId('A'.repeat(LIMITS.idLength + 1), 'anon')).toBe('anon');
     expect(opaqueId('', 'anon')).toBe('anon');
     expect(opaqueId(42, 'anon')).toBe('anon');
+  });
+
+  it('el texto libre se acota en vez de rechazarse', () => {
+    // Va a una fila de la base sin interpretarse. Sin tope, el cliente decide
+    // cuánto ocupa: las notas de revisión llegaban enteras y sin límite.
+    expect(boundedText('  una nota  ', 100)).toBe('una nota');
+    expect(boundedText('x'.repeat(5000), 10)).toHaveLength(10);
+    expect(boundedText('', 100)).toBeNull();
+    expect(boundedText('   ', 100)).toBeNull();
+    for (const noTexto of [42, null, undefined, {}, []]) {
+      expect(boundedText(noTexto, 100)).toBeNull();
+    }
   });
 
   it('la lista de exclusión tiene tope: es el cliente quien construye el SQL', () => {

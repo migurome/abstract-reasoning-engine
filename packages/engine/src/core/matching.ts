@@ -17,7 +17,7 @@
 import { cyclicDistance } from './lattices.js';
 import { canonicalRotation } from './canonical.js';
 import type { Item, Layout, Scene } from './scene.js';
-import { slotCount } from './scene.js';
+import { isVisible, observableInterior, slotCount } from './scene.js';
 import { ROT_STEPS } from './lattices.js';
 
 /** Coste de dejar un elemento sin pareja (aparición o desaparición). */
@@ -30,6 +30,13 @@ const FORBIDDEN = 1e6;
 export function itemDistance(a: Item, b: Item, layout: Layout): number {
   const ca = canonicalRotation(a.glyph, a.attrs.rot, a.attrs.flip);
   const cb = canonicalRotation(b.glyph, b.attrs.rot, b.attrs.flip);
+  // Los atributos del interior se comparan por lo que SE VE, igual que hace la
+  // clave canónica. Compararlos en crudo daba distancia 8 entre dos figuras
+  // idénticas en pantalla —relleno sólido con tono blanco frente a sin relleno— y
+  // este módulo es el que decide qué objeto es cuál: una distancia inflada puede
+  // hacer perder al emparejamiento correcto frente a uno equivocado.
+  const oa = observableInterior(a);
+  const ob = observableInterior(b);
   const nSlots = slotCount(layout);
 
   let d = 0;
@@ -39,10 +46,10 @@ export function itemDistance(a: Item, b: Item, layout: Layout): number {
   d += 3 * Math.min(cyclicDistance(a.slot, b.slot, nSlots), 3);
   d += 2 * Math.abs(a.attrs.size - b.attrs.size);
   d += 2 * Math.min(cyclicDistance(ca.rot, cb.rot, ROT_STEPS), 4);
-  d += 2 * Math.abs(a.attrs.fill - b.attrs.fill);
-  d += 1 * Math.abs(a.attrs.tone - b.attrs.tone);
+  d += 2 * Math.abs(oa.fill - ob.fill);
+  d += 1 * Math.abs(oa.tone - ob.tone);
   d += 1 * Math.abs(a.attrs.stroke - b.attrs.stroke);
-  d += 1 * Math.abs(a.attrs.hatch - b.attrs.hatch);
+  d += 1 * Math.abs(oa.hatch - ob.hatch);
   d += 1 * (ca.flip === cb.flip ? 0 : 1);
   return d;
 }
@@ -137,27 +144,58 @@ function buildCostMatrix(
   return mat;
 }
 
+/**
+ * Empareja los elementos de dos celdas.
+ *
+ * **Sólo los VISIBLES entran en el emparejamiento**, y por la misma razón por la
+ * que la clave canónica los descarta: un elemento que no dibuja nada no está en la
+ * imagen, así que no puede formar parte de una correspondencia que una persona
+ * haga. Sin este filtro había un desacuerdo entre los dos módulos que deciden qué
+ * es «la misma figura»: dos escenas que no pintan nada tenían la misma clave y
+ * distancia 8, porque el emparejamiento sí veía la diferencia entre un círculo
+ * invisible y un cuadrado invisible.
+ *
+ * Los índices devueltos son los del array ORIGINAL, no los del filtrado: quien
+ * consume `pairs` indexa `scene.items` directamente (`buildTracks`), y cambiarle
+ * la base habría desplazado silenciosamente todas las trazas. Un elemento
+ * invisible sale con `pairs[i] = -1` y no cuenta como aparecido en `unmatchedB`,
+ * porque no ha aparecido: no se ve.
+ */
 export function matchScenes(a: Scene, b: Scene): Matching {
   const n = a.items.length, m = b.items.length;
-  if (n === 0 && m === 0) {
-    return { pairs: [], unmatchedB: [], cost: 0, ambiguous: false };
-  }
 
-  const base = hungarian(buildCostMatrix(a.items, b.items, a.layout));
+  // Índices de los visibles, y la traducción de vuelta al array original.
+  const idxA: number[] = [];
+  const idxB: number[] = [];
+  for (let i = 0; i < n; i++) if (isVisible(a.items[i] as Item)) idxA.push(i);
+  for (let j = 0; j < m; j++) if (isVisible(b.items[j] as Item)) idxB.push(j);
+
+  const va = idxA.map((i) => a.items[i] as Item);
+  const vb = idxB.map((j) => b.items[j] as Item);
+
   const pairs = new Array<number>(n).fill(-1);
-  const unmatchedB = new Array<boolean>(m).fill(true);
-  for (let i = 0; i < n; i++) {
-    const j = base.assign[i] as number;
-    if (j >= 0 && j < m) { pairs[i] = j; unmatchedB[j] = false; }
+  const unmatchedB = new Array<boolean>(m).fill(false);
+  if (va.length === 0 && vb.length === 0) {
+    return { pairs, unmatchedB, cost: 0, ambiguous: false };
+  }
+  for (const j of idxB) unmatchedB[j] = true;
+
+  const base = hungarian(buildCostMatrix(va, vb, a.layout));
+  for (let k = 0; k < va.length; k++) {
+    const t = base.assign[k] as number;
+    if (t >= 0 && t < vb.length) {
+      pairs[idxA[k] as number] = idxB[t] as number;
+      unmatchedB[idxB[t] as number] = false;
+    }
   }
 
   // ¿Es único el óptimo? Se prohíbe cada pareja elegida y se recalcula:
   // si el coste no empeora, existe otra asignación igual de buena -> ambigüedad.
   let ambiguous = false;
-  for (let i = 0; i < n && !ambiguous; i++) {
-    const j = pairs[i] as number;
-    if (j < 0) continue;
-    const alt = hungarian(buildCostMatrix(a.items, b.items, a.layout, [i, j]));
+  for (let k = 0; k < va.length && !ambiguous; k++) {
+    const t = base.assign[k] as number;
+    if (t < 0 || t >= vb.length) continue;
+    const alt = hungarian(buildCostMatrix(va, vb, a.layout, [k, t]));
     if (alt.total <= base.total + 1e-9) ambiguous = true;
   }
 

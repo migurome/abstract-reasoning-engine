@@ -12,14 +12,14 @@
 import 'server-only';
 
 import {
-  allFamilies, archiveExercises, DEFAULT_CONFIG, ENGINE_VERSION, featuresOf, illuminate,
-  type Exercise, type GenConfig,
+  allFamilies, archiveExercises, DEFAULT_CONFIG, ENGINE_VERSION, illuminate, programSignature,
+  type GenConfig,
 } from '@are/engine';
 import { renderScene } from '@are/render';
 import { cellSizeFor, renderBoardRows, type CellDTO } from './board.js';
 import {
   countBySignature, countExercises, getDb, getExercise, saveExercise, saveGenerationRun,
-  type StoredExercise,
+  toSaveInput, type StoredExercise,
 } from '@are/persistence';
 import type { FamilyId, Scene } from '@are/engine';
 
@@ -60,126 +60,6 @@ type StoredDerivation = {
   whyNot: { option: number; label: string | null; text: string }[];
 };
 
-/**
- * Firma del ejercicio: control de sobreexposición (riesgo R9).
- *
- * Debe capturar «qué hace que este ejercicio se parezca a aquél». Para un programa
- * serial eso es la combinación de operadores y canales, que ya da decenas de firmas
- * distintas. Para uno conjuntista NO basta: sólo hay cuatro operadores en total, y
- * en el tramo alto sólo dos, así que la firma daba 2 valores distintos en 75
- * ejercicios y el tope de R9 medía algo que no era el problema.
- *
- * Lo que distingue de verdad dos ítems conjuntistas es la FORMA DE LA REJILLA: un
- * XOR sobre cuatro posiciones y otro sobre nueve no se parecen en nada al
- * resolverlos. Incluirla sube el recuento a trece combinaciones reales.
- */
-function ruleSignature(e: Exercise): string {
-  if (e.program.ternary !== undefined) {
-    const l = e.cells[0]?.layout;
-    const shape = l === undefined ? 'n/a'
-      : l.kind === 'grid' ? `${l.rows}x${l.cols}`
-      : l.kind === 'row' ? `fila${l.n}`
-      : l.kind;
-    return `${e.program.ternary.op}@${shape}`;
-  }
-  return e.program.bindings
-    .map((b) => `${b.op}:${b.channel}`)
-    .sort()
-    .join('+');
-}
-
-/**
- * Lógicas del ejercicio, ya sean seriales o conjuntistas. Un programa conjuntista
- * tiene los `bindings` vacíos y su única lógica en `ternary`: contarlos daría cero
- * lógicas y la ficha de revisión mostraría un ADN en blanco.
- */
-function ruleRows(e: Exercise): Parameters<typeof saveExercise>[1]['rules'] {
-  if (e.program.ternary !== undefined) {
-    const t = e.program.ternary;
-    return [{
-      bindingIdx: 0,
-      ruleId: t.op,
-      channel: 'slot',
-      axis: t.axis,
-      params: {},
-      eliminates: e.derivation.reasons[0]?.eliminates ?? [],
-    }];
-  }
-  return e.program.bindings.map((b, i) => ({
-    bindingIdx: i,
-    ruleId: b.op,
-    channel: String(b.channel),
-    axis: b.axis,
-    params: b.params,
-    eliminates: e.derivation.reasons[i]?.eliminates ?? [],
-  }));
-}
-
-/**
- * ADN a guardar, sin las celdas libres de un programa conjuntista.
- *
- * `TernaryBinding.freeCells` lleva seis escenas completas que YA están en `board`:
- * el programa de un ítem `setgrid` ocupaba 3.392 bytes frente a los ~600 de las
- * demás familias, un 5,6x, para duplicar datos que nadie vuelve a leer. Y no hacían
- * falta para el principio P4: la seed las regenera, porque `sampleSetProgram` es
- * determinista.
- */
-function programToSave(program: Exercise['program']): unknown {
-  if (program.ternary === undefined) return program;
-  const { freeCells, ...rest } = program.ternary;
-  void freeCells;
-  return { ...program, ternary: rest };
-}
-
-function toSaveInput(e: Exercise): Parameters<typeof saveExercise>[1] {
-  return {
-    id: `${e.engineVersion}:${e.seed}`,
-    seed: e.seed,
-    engineVersion: e.engineVersion,
-    familyId: e.familyId,
-    config: e.config,
-    program: programToSave(e.program) as never,
-    board: e.cells,
-    visualRows: e.visualRows,
-    unknownIndex: e.unknownIndex,
-    prompt: e.prompt,
-    options: e.options,
-    keyIndex: e.keyIndex,
-    derivation: e.derivation,
-    contentHash: e.contentHash,
-    qualityScore: e.quality.quality,
-    ambiguityScore: e.quality.ambiguity,
-    difficultyPrior: e.quality.difficulty,
-    ruleSignature: ruleSignature(e),
-    nRules: e.program.ternary === undefined ? e.program.bindings.length : 1,
-    mdlMin: Number.isFinite(e.solve.mdlMin) ? e.solve.mdlMin : 0,
-    mdlIntended: e.mdlIntended,
-    mdlIntendedRules: e.mdlIntendedRules,
-    mdlActiveMin: Number.isFinite(e.solve.mdlActiveMin) ? e.solve.mdlActiveMin : 0,
-    visualComplexity: e.quality.visualComplexity,
-    // Calculadas aquí, en el único sitio donde un ítem entra en la base. Es lo
-    // que garantiza que el modelo de arranque en frío entrene y prediga con las
-    // mismas columnas (doc 08.4, fase D).
-    features: featuresOf({
-      familyId: e.familyId,
-      program: e.program,
-      quality: e.quality,
-      mdlMin: Number.isFinite(e.solve.mdlMin) ? e.solve.mdlMin : 0,
-      mdlActiveMin: Number.isFinite(e.solve.mdlActiveMin) ? e.solve.mdlActiveMin : 0,
-      mdlIntended: e.mdlIntended,
-      mdlIntendedRules: e.mdlIntendedRules,
-      nCells: e.cells.length,
-      nOptions: e.options.length,
-    }),
-    rules: ruleRows(e),
-  };
-}
-
-/**
- * Asegura que el banco tiene ejercicios repartidos por nivel de dificultad.
- * Idempotente: `saveExercise` usa INSERT OR IGNORE y las seeds son deterministas,
- * así que llamarlo dos veces no duplica nada.
- */
 /**
  * Se pregunta al registro en vez de repetir la lista aquí.
  *
@@ -251,7 +131,7 @@ export function ensureBank(perCell = 3): { created: number; total: number } {
     let saved = 0;
     for (const e of candidates) {
       if (saved >= perFamily) break;
-      const sig = ruleSignature(e);
+      const sig = programSignature(e.program, e.cells[0]?.layout);
       if (countBySignature(d, family, sig) >= capPerSignature) continue;
       saveExercise(d, toSaveInput(e));
       saved += 1;

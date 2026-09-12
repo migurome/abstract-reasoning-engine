@@ -570,12 +570,26 @@ rojo — y el que aparece al releer lo escrito preguntando «¿esto sigue siendo
 
 ## 12.4 Qué queda deliberadamente fuera del MVP
 
-- Autenticación real (basta sesión anónima con `session_id`). **Con una consecuencia
-  que conviene tener escrita**: `userKey` llega del navegador sin autenticar, así que
-  cualquiera puede enviar la de otro y envenenar su habilidad estimada. Se valida la
-  FORMA —identificador opaco y acotado— pero la identidad real exige autenticación.
-  Hasta entonces, los datos sirven para calibrar el banco, no para certificar a nadie,
-  y el doc 08 no debe apoyarse en ellos para nada individual.
+- Autenticación real (basta sesión anónima con `session_id`). **Con DOS consecuencias
+  que conviene tener escritas**, y la segunda la encontró la auditoría del doc 13:
+
+  1. `userKey` llega del navegador sin autenticar, así que cualquiera puede enviar la
+     de otro y envenenar su habilidad estimada. Se valida la FORMA —identificador
+     opaco y acotado— pero la identidad real exige autenticación. Hasta entonces, los
+     datos sirven para calibrar el banco, no para certificar a nadie, y el doc 08 no
+     debe apoyarse en ellos para nada individual.
+  2. **`POST /api/reviews` retira ítems de circulación, y tampoco está autenticado.**
+     Un veredicto descalificatorio pone el ítem en cuarentena de inmediato; los
+     identificadores son enumerables porque `GET /api/exercises` los devuelve y siguen
+     un patrón previsible. Un script corto vacía el banco. Es más fuerte que (1):
+     envenenar la habilidad propia degrada un dato de un usuario, retirar ítems degrada
+     el producto para todos.
+
+     Lo que hay puesto, que no cierra el agujero pero da con qué cerrarlo: la reseña se
+     guarda siempre, la RETIRADA exige la cabecera `x-admin-token` **cuando la variable
+     `ADMIN_TOKEN` está configurada**, y la retirada es reversible —un veredicto `valid`
+     de un revisor devuelve el ítem a circulación—. Sin la variable se comporta como
+     antes, para no romper el uso local. **En cualquier despliegue hay que ponerla.**
 - Adaptatividad (los ítems se sirven por dificultad a priori).
 - Cualquier modelo entrenado (no hay datos todavía; entrenar sería ficción).
 - ~~Familias `missing_middle` y `odd_one_out`~~ — **implementadas en la fase 13**, y la previsión

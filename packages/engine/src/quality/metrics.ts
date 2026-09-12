@@ -4,9 +4,11 @@ import { SIZE } from '../core/lattices.js';
 import type { Scene } from '../core/scene.js';
 import { occupiedSlots, visibleItems } from '../core/scene.js';
 
-export function sceneCount(scene: Scene): number {
-  return visibleItems(scene).length;
-}
+/**
+ * Se reexporta la del canal `count` en vez de tener una propia: eran dos
+ * definiciones del mismo concepto (ver `channels.sceneCount`).
+ */
+export { sceneCount } from '../core/channels.js';
 
 export function occupiedSlotsCount(scene: Scene): number {
   return occupiedSlots(scene).size;

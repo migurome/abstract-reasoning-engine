@@ -38,7 +38,7 @@ import type { Rng } from '../core/rng.js';
 import { makeRng } from '../core/rng.js';
 import { getFamily } from '../families/registry.js';
 import type { FamilyId } from '../families/types.js';
-import type { RuleProgram } from '../rules/types.js';
+import { programSignature, type RuleProgram } from '../rules/types.js';
 import { generate, generateFrom, type Exercise, type GenConfig } from './generator.js';
 import { mutate, type MutationKind } from './mutate.js';
 
@@ -61,15 +61,7 @@ export function describe(e: Exercise): Descriptor {
   // La primera la cazó I52 (la iluminación entregaba 26 tipos donde el muestreo
   // entregaba 27) y la segunda el informe del demo, que decía «1 combinación
   // distinta» para una familia con siete criterios.
-  const m = e.program.marker;
-  const inv = e.program.invariant;
-  const signature = e.program.ternary !== undefined
-    ? `${e.program.ternary.op}`
-    : m !== undefined
-    ? `MARKER:${m.signal}>${m.target}x${m.states.length}`
-    : inv !== undefined
-    ? `INVARIANT:${inv.feature}`
-    : e.program.bindings.map((b) => `${b.op}:${String(b.channel)}`).sort().join('+');
+  const signature = programSignature(e.program);
 
   return {
     difficulty: e.quality.difficulty,

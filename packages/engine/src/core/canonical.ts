@@ -9,10 +9,10 @@
  * Si el motor no lo sabe, genera ejercicios con dos respuestas correctas.
  */
 
-import { GLYPH_ALPHABET, ROT_STEPS } from './lattices.js';
+import { GLYPH_ALPHABET, isFillableKind, ROT_STEPS } from './lattices.js';
 import { hash64 } from './hash.js';
 import type { Glyph, Item, Scene } from './scene.js';
-import { isVisible } from './scene.js';
+import { isVisible, observableInterior } from './scene.js';
 
 /**
  * Orden del grupo de rotación de cada glifo.
@@ -47,16 +47,59 @@ export function rotationOrder(glyph: Glyph): number {
  * en vez de cadenas.
  */
 export function isFillable(glyph: Glyph): boolean {
-  return glyph.kind !== 'line' && glyph.kind !== 'cross'
-    && glyph.kind !== 'arrow' && glyph.kind !== 'arc';
+  return isFillableKind(glyph.kind);
 }
 
-/** ¿Tiene el glifo un eje de simetría especular? Si lo tiene, `flip` es redundante. */
+/** ¿Tiene el glifo un eje de simetría especular vertical, el del propio `flip`? */
 export function isMirrorSymmetric(glyph: Glyph): boolean {
   return glyph.kind !== 'arrow' && glyph.kind !== 'arc';
 }
 
-/** Rotación canónica dentro del grupo diédrico/cíclico del glifo. */
+/**
+ * A qué ROTACIÓN equivale reflejar este glifo, o `null` si a ninguna.
+ *
+ * `flip` se dibuja como `scale(-1 1)`: una reflexión sobre el eje vertical. Si el
+ * glifo tiene ese mismo eje de simetría, reflejarlo no cambia nada y equivale a
+ * girar 0. Si tiene el eje HORIZONTAL, reflejarlo sobre el vertical es lo mismo
+ * que girarlo media vuelta. Y si no tiene ninguno de los dos, su reflejo no es
+ * ninguna rotación suya y `flip` es información que hay que conservar.
+ *
+ * ── POR QUÉ ESTO NO ES UNA SUTILEZA ────────────────────────────────────────
+ *
+ * La versión anterior aplicaba la identidad `flip∘rot(r) == rot(−r)∘flip` y
+ * canonizaba `(r, flip=1)` como `(−r, flip=0)`. Es la identidad correcta del grupo
+ * diédrico y aun así el resultado estaba mal, porque el renderer no compone en ese
+ * orden: emite `rotate(...) scale(-1 1)`, y en SVG eso significa reflejar PRIMERO y
+ * girar después. La figura dibujada es `rot(r)∘flip`, no `flip∘rot(r)`.
+ *
+ * Medido contra píxeles sobre los 24 giros y los dos reflejos de los diez glifos,
+ * el error salía en las dos direcciones a la vez y en seis de los diez:
+ *
+ *   · `(r,1)` y `(r,0)` se dibujan IDÉNTICOS (IoU 1,000) y tenían claves distintas.
+ *     Es la dirección peligrosa: la puerta G4 habría dejado pasar dos opciones que
+ *     el usuario ve iguales.
+ *   · `(r,1)` y `(−r,0)` compartían clave y se dibujan DISTINTOS (IoU 0,51 a 0,74).
+ *
+ * Y de paso apareció lo que el modelo no contemplaba: la flecha no tiene eje
+ * vertical, pero su reflejo SÍ es una rotación suya —media vuelta—, así que
+ * `(r,1)` y `(r+12,0)` se dibujan iguales. Eran 24 parejas idénticas con claves
+ * distintas.
+ *
+ * Nada de esto se podía dar hoy: ningún muestreador ni ninguna mutación pone
+ * `flip` a 1, así que la rama entera estaba muerta. Pero estaba muerta por
+ * accidente, no por diseño, y la función cuyo único cometido es «dos escenas que
+ * se ven igual dan la misma clave» no puede depender de que nadie use un canal.
+ */
+export function mirrorAsRotation(glyph: Glyph): number | null {
+  if (isMirrorSymmetric(glyph)) return 0;
+  // La flecha se dibuja simétrica respecto al eje horizontal.
+  if (glyph.kind === 'arrow') return ROT_STEPS / 2;
+  // El arco no tiene ningún eje: su reflejo es una figura que no se obtiene
+  // girándolo, así que `flip` no se puede eliminar.
+  return null;
+}
+
+/** Rotación canónica dentro del grupo de simetría del glifo. */
 export function canonicalRotation(glyph: Glyph, rot: number, flip: 0 | 1): { rot: number; flip: 0 | 1 } {
   const order = rotationOrder(glyph);
   if (!Number.isFinite(order)) return { rot: 0, flip: 0 };
@@ -65,21 +108,17 @@ export function canonicalRotation(glyph: Glyph, rot: number, flip: 0 | 1): { rot
   // Si el periodo no es entero (p.ej. heptágono: 24/7), no se puede reducir sin
   // perder información: se conserva la rotación completa.
   const m = Number.isInteger(period) ? period : ROT_STEPS;
-  const r = ((rot % m) + m) % m;
+  const reduce = (x: number): number => ((x % m) + m) % m;
 
-  if (!isMirrorSymmetric(glyph)) return { rot: r, flip };
+  if (flip === 0) return { rot: reduce(rot), flip: 0 };
 
-  // Grupo diédrico. Para una figura con eje de simetría se cumple
-  //     flip . rot(r)  ==  rot(-r) . flip    y    flip(S) == S
-  // luego (r, flip=1) es la MISMA figura que (-r, flip=0): `flip` es redundante
-  // y se elimina convirtiéndolo en una rotación.
-  //
-  // Lo que NO se puede hacer es identificar r con -r sin más: una figura y su
-  // imagen especular se VEN distintas (una estrella de tres puntas a 30° y a 90°
-  // son reflejo una de otra, y cualquiera las distingue a simple vista).
-  // Colapsarlas haría que el motor considerara idénticas dos escenas diferentes.
-  if (flip === 1) return { rot: ((-r % m) + m) % m, flip: 0 };
-  return { rot: r, flip: 0 };
+  const equiv = mirrorAsRotation(glyph);
+  // Sin equivalencia, `flip` es un grado de libertad real y se conserva.
+  if (equiv === null) return { rot: reduce(rot), flip: 1 };
+
+  // La figura dibujada es `rot(r) ∘ flip`, y `flip` equivale a `rot(equiv)`, así
+  // que la composición es una rotación de `r + equiv`.
+  return { rot: reduce(rot + equiv), flip: 0 };
 }
 
 /** Ítem normalizado: sólo atributos observables. */
@@ -100,25 +139,12 @@ function canonItem(item: Item): CanonItem {
   const { glyph, attrs } = item;
   const { rot, flip } = canonicalRotation(glyph, attrs.rot, attrs.flip);
 
-  // Atributos que no se pueden observar deben anularse, o dos escenas
-  // indistinguibles producirían claves distintas.
-  //
-  // El interior de una figura sólo se ve si se dan TRES condiciones a la vez, y son
-  // simétricas entre sí: el glifo admite relleno, hay densidad de relleno, y el tono
-  // no es blanco. Faltando cualquiera de las tres, el interior queda del color del
-  // fondo y ni el relleno ni el tono son observables.
-  //
-  // La tercera condición se pasó por alto durante mucho tiempo. El renderer mezcla
-  // el tono con el blanco del fondo según la densidad, y `mezclar(blanco, d)` es
-  // blanco PARA CUALQUIER d: con el tono en blanco, los cinco niveles de relleno se
-  // pintan idénticos. Dos opciones que sólo diferían en el relleno tenían claves
-  // canónicas distintas y píxeles iguales, y la puerta G4 las dejaba pasar. Lo
-  // detectó el test I34 al comparar imágenes, igual que el caso hermano de los
-  // trazos abiertos.
-  const inked = isFillable(glyph) && attrs.fill !== 0 && attrs.tone !== 0;
-  const fill = inked ? attrs.fill : 0;
-  const tone = inked ? attrs.tone : 0;
-  const hatch = !inked || fill === 4 ? 0 : attrs.hatch; // ni vacío ni sólido muestran trama
+  // Los atributos que no se pueden observar hay que anularlos, o dos escenas
+  // indistinguibles producirían claves distintas. La regla completa —y el caso que
+  // la descubrió, un tono blanco que hace invisibles los cinco niveles de relleno—
+  // está en `observableInterior`, que es también la que usa el emparejamiento de
+  // elementos: una sola definición de qué se ve.
+  const { fill, tone, hatch } = observableInterior(item);
   const n = glyph.kind === 'polygon' || glyph.kind === 'star' ? (glyph.n ?? 0) : 0;
 
   return {

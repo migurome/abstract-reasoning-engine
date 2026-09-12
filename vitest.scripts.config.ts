@@ -15,6 +15,9 @@ export default defineConfig({
   resolve: {
     alias: {
       'node:sqlite': fileURLToPath(new URL('./scripts/sqlite-shim.mjs', import.meta.url)),
+      // `server-only` es un marcador de Next.js sin equivalente fuera de Next.
+      // Sin este puente, ningún guion puede ejercitar la siembra del banco.
+      'server-only': fileURLToPath(new URL('./scripts/server-only-shim.mjs', import.meta.url)),
     },
   },
   test: {

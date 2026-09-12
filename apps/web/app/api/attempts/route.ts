@@ -31,8 +31,22 @@ interface Body {
 }
 
 export async function POST(req: Request): Promise<NextResponse> {
-  const b = (await req.json()) as Body;
-  if (typeof b.exerciseId !== 'string') {
+  let b: Body;
+  try {
+    b = (await req.json()) as Body;
+  } catch {
+    // El error es del cliente: 400. Sin capturarlo, un cuerpo malformado salía
+    // como 500 y parecía un fallo del servidor.
+    return NextResponse.json({ error: 'cuerpo JSON inválido' }, { status: 400 });
+  }
+
+  // `exerciseId` pasa por el mismo saneador que los demás identificadores. Era el
+  // ÚNICO que no lo hacía, y justamente el que indexa la base: el resto del cuerpo
+  // estaba acotado y éste podía traer una cadena de cualquier tamaño. No había
+  // riesgo de inyección —todas las consultas son preparadas— pero sí de guardar lo
+  // que el cliente quiera, y la incoherencia invitaba a copiarla.
+  const exerciseId = opaqueId(b.exerciseId, '');
+  if (exerciseId === '') {
     return NextResponse.json({ error: 'exerciseId requerido' }, { status: 400 });
   }
 
@@ -42,15 +56,15 @@ export async function POST(req: Request): Promise<NextResponse> {
   const chosenIdx = raw !== null && Number.isInteger(raw) && raw >= 0 && raw < MAX_OPTIONS ? raw : null;
   const abandoned = b.abandoned === true || chosenIdx === null;
 
-  const r = reveal(b.exerciseId, chosenIdx ?? -1, 0, 0);
+  const r = reveal(exerciseId, chosenIdx ?? -1, 0, 0);
   if (r === null) return NextResponse.json({ error: 'ejercicio desconocido' }, { status: 404 });
 
-  const errorLabel = r.correct || chosenIdx === null ? null : errorLabelOf(b.exerciseId, chosenIdx);
+  const errorLabel = r.correct || chosenIdx === null ? null : errorLabelOf(exerciseId, chosenIdx);
 
   const { theta, expected } = recordAttempt(getDb(), {
     userKey: opaqueId(b.userKey, 'anon'),
     sessionId: opaqueId(b.sessionId, 'sess'),
-    exerciseId: b.exerciseId,
+    exerciseId,
     chosenIdx,
     isCorrect: abandoned ? null : r.correct,
     latencyMs: boundedInt(b.latencyMs, LIMITS.latencyMs),

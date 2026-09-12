@@ -11,8 +11,9 @@ import { hashString, makeRng } from '../../src/core/rng.js';
 import { hash64 } from '../../src/core/hash.js';
 import { applyBoundary, cyclicDistance, GLYPH_ALPHABET, ROT_STEPS } from '../../src/core/lattices.js';
 import { canonicalKey, canonicalRotation, rotationOrder, canonicalJson } from '../../src/core/canonical.js';
-import { makeItem, type Glyph, type Item, type Scene } from '../../src/core/scene.js';
+import { makeItem, type Attrs, type Glyph, type Item, type Scene } from '../../src/core/scene.js';
 import { matchScenes, sceneDistance } from '../../src/core/matching.js';
+import { channelSize, ITEM_CHANNELS } from '../../src/core/channels.js';
 
 // ─── Generadores arbitrarios ────────────────────────────────────────────────
 
@@ -280,6 +281,27 @@ describe('correspondencia entre escenas', () => {
 
 // ─── Regresión: espejo != identidad ─────────────────────────────────────────
 
+describe('retículos de canal', () => {
+  it('I70 · todo canal tiene retículo finito en todo layout', () => {
+    // `channelSize` resuelve `LATTICE_SIZE[ch]` sin comprobar que la entrada exista.
+    // Un canal nuevo en `ITEM_CHANNELS` sin su entrada en `LATTICE_SIZE` no falla:
+    // devuelve `undefined`, la aritmética del solver da `NaN`, y `NaN < x` es
+    // siempre falso — así que el canal deja de restringir nada y ninguna puerta se
+    // queja. Es el modo de fallo más silencioso que tiene esta capa.
+    const layouts: Scene['layout'][] = [
+      { kind: 'ring', n: 8 }, { kind: 'row', n: 5 },
+      { kind: 'grid', rows: 3, cols: 3 }, { kind: 'stack', n: 3 }, { kind: 'free', n: 12 },
+    ];
+    for (const L of layouts) {
+      for (const ch of ITEM_CHANNELS) {
+        const s = channelSize(ch, L);
+        expect(Number.isFinite(s), `${ch} en ${L.kind} da ${s}`).toBe(true);
+        expect(s, `${ch} en ${L.kind}`).toBeGreaterThan(0);
+      }
+    }
+  });
+});
+
 describe('canonicalización · regresión de simetría especular', () => {
   const key = (glyph: Glyph, rot: number, flip: 0 | 1 = 0): string =>
     canonicalKey({ layout: { kind: 'ring', n: 8 }, items: [makeItem('a', glyph, 0, { rot, flip })] });
@@ -295,17 +317,96 @@ describe('canonicalización · regresión de simetría especular', () => {
     expect(key(tri, 0)).not.toBe(key(tri, 4));
   });
 
-  it('flip SÍ es redundante en una figura con eje de simetría: equivale a rotar al revés', () => {
-    const tri: Glyph = { kind: 'triangle' };
-    // (rot=r, flip=1) debe ser la misma figura que (rot=-r, flip=0).
-    for (let r = 0; r < 8; r++) {
-      expect(key(tri, r, 1)).toBe(key(tri, (8 - (r % 8)) % 8, 0));
+  /**
+   * Esta prueba afirmaba lo contrario y era ella la que sostenía el error.
+   *
+   * Decía: «(rot=r, flip=1) debe ser la misma figura que (rot=−r, flip=0)», que es
+   * la identidad correcta del grupo diédrico para `flip∘rot`. Pero el renderer
+   * emite `rotate(...) scale(-1 1)`, y en SVG eso significa reflejar PRIMERO y
+   * girar después: la figura dibujada es `rot∘flip`. Con esa composición, y para un
+   * glifo cuyo eje de simetría es el del propio `flip`, reflejar no hace nada y
+   * `(r,1)` es la misma figura que `(r,0)` — sin negar nada.
+   *
+   * Lo que permitió que el error viviera aquí tres fases es que la prueba comparaba
+   * el módulo CONSIGO MISMO: dos claves canónicas entre sí. Así se puede fijar
+   * cualquier creencia, incluida una falsa. La versión de píxeles (I68, en
+   * `render.test.ts`) recorre los diez glifos, los 24 giros y los dos reflejos, y
+   * ahí el error salía en las dos direcciones a la vez.
+   */
+  it('flip es redundante en una figura con eje de simetría vertical', () => {
+    for (const g of [{ kind: 'triangle' }, { kind: 'square' }, { kind: 'line' }] as Glyph[]) {
+      for (let r = 0; r < 24; r++) {
+        expect(key(g, r, 1), `${g.kind} rot=${r}`).toBe(key(g, r, 0));
+      }
     }
   });
 
-  it('en una figura sin eje de simetría, flip se conserva', () => {
+  it('en la flecha, reflejar equivale a media vuelta', () => {
+    // No tiene eje vertical, así que `flip` no es redundante; pero sí tiene eje
+    // HORIZONTAL, y reflejar sobre el vertical es entonces girar 180°. Lo dictaron
+    // los píxeles: (0,0) y (12,1) se dibujan idénticos.
     const arrow: Glyph = { kind: 'arrow' };
-    expect(key(arrow, 3, 0)).not.toBe(key(arrow, 3, 1));
+    for (let r = 0; r < 24; r++) {
+      expect(key(arrow, r, 1), `rot=${r}`).toBe(key(arrow, (r + 12) % 24, 0));
+    }
+    expect(key(arrow, 3, 1)).not.toBe(key(arrow, 3, 0));
+  });
+
+  it('I69 · misma clave canónica implica distancia CERO', () => {
+    // La unión que faltaba entre los dos módulos que deciden «misma figura». La
+    // canonicalización anula los atributos que no se ven; el emparejamiento los
+    // comparaba en crudo, así que dos figuras idénticas en pantalla —relleno sólido
+    // con tono blanco frente a sin relleno— tenían la misma clave y distancia 8.
+    //
+    // Importa porque `matchScenes` es quien decide qué objeto es cuál entre dos
+    // casillas: una distancia inflada puede hacer que el emparejamiento correcto
+    // pierda contra uno equivocado, y entonces el solver lee la serie de otro
+    // elemento.
+    const ring = { kind: 'ring' as const, n: 8 };
+    const uno = (attrs: Partial<Attrs>, glyph: Glyph = { kind: 'circle' }): Scene => ({
+      layout: ring, items: [makeItem('a', glyph, 2, attrs)],
+    });
+
+    const casos: Scene[] = [];
+    for (const glyph of [{ kind: 'circle' }, { kind: 'square' }, { kind: 'arc' }] as Glyph[]) {
+      for (const fill of [0, 2, 4]) {
+        for (const tone of [0, 1, 2]) {
+          for (const hatch of [0, 3]) {
+            for (const stroke of [0, 2]) {
+              casos.push(uno({ fill, tone, hatch, stroke, size: 3 }, glyph));
+            }
+          }
+        }
+      }
+    }
+
+    const fallos: string[] = [];
+    for (let i = 0; i < casos.length; i++) {
+      for (let j = i + 1; j < casos.length; j++) {
+        const a = casos[i] as Scene;
+        const b = casos[j] as Scene;
+        if (canonicalKey(a) !== canonicalKey(b)) continue;
+        const d = sceneDistance(a, b);
+        if (d !== 0) {
+          const ia = a.items[0] as Item;
+          const ib = b.items[0] as Item;
+          fallos.push(`${ia.glyph.kind} f${ia.attrs.fill}/t${ia.attrs.tone}/h${ia.attrs.hatch}/s${ia.attrs.stroke}`
+            + ` vs f${ib.attrs.fill}/t${ib.attrs.tone}/h${ib.attrs.hatch}/s${ib.attrs.stroke}: distancia ${d}`);
+        }
+      }
+    }
+    expect(fallos.slice(0, 5)).toEqual([]);
+  });
+
+  it('en el arco, que no tiene ningún eje, flip se conserva', () => {
+    // El único glifo cuyo reflejo no se obtiene girándolo: aquí `flip` es un grado
+    // de libertad real y la clave tiene que guardarlo.
+    const arc: Glyph = { kind: 'arc' };
+    for (let r = 0; r < 24; r++) {
+      expect(key(arc, r, 1), `rot=${r}`).not.toBe(key(arc, r, 0));
+      // Y no coincide con NINGUNA rotación sin reflejar.
+      for (let q = 0; q < 24; q++) expect(key(arc, r, 1)).not.toBe(key(arc, q, 0));
+    }
   });
 });
 

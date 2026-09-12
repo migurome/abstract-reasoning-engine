@@ -68,6 +68,13 @@ export function openMemoryDb(): DatabaseSync {
 
 export const now = (): string => new Date().toISOString();
 
+/**
+ * El mapeo de `Exercise` a fila del banco. Se reexporta desde aquí porque `db.ts`
+ * es el punto de entrada del paquete y quien guarda un ejercicio no tiene por qué
+ * saber en qué fichero está.
+ */
+export { toSaveInput } from './store.js';
+
 // ─── Ejercicios ─────────────────────────────────────────────────────────────
 
 export interface SaveExerciseInput {
@@ -649,14 +656,38 @@ export function errorProfile(d: DatabaseSync, userKey: string): { label: string;
 
 export function saveReview(
   d: DatabaseSync, exerciseId: string, reviewerKey: string, verdict: string, notes: string | null,
+  opts: { quarantine?: boolean } = {},
 ): void {
   d.prepare('INSERT INTO reviews (exercise_id, reviewer_key, verdict, notes, created_at) VALUES (?,?,?,?,?)')
     .run(exerciseId, reviewerKey, verdict, notes, now());
 
   // Un veredicto descalificatorio retira el ítem de circulación de inmediato.
+  //
+  // `quarantine` separa GUARDAR LA OPINIÓN de EJERCER LA PALANCA, que es la
+  // distinción que la ruta necesita para poder recoger reseñas de cualquiera sin
+  // dejar que cualquiera vacíe el banco. Por defecto sigue retirando: quien llama
+  // desde un guion o desde un test no está detrás de una petición HTTP.
+  if (opts.quarantine === false) return;
   if (verdict === 'ambiguous' || verdict === 'logic_error' || verdict === 'visual_defect') {
-    d.prepare("UPDATE exercises SET status = 'quarantined', status_reason = ? WHERE id = ?")
-      .run(`revisión humana: ${verdict}`, exerciseId);
+    quarantineExercise(d, exerciseId, `revisión humana: ${verdict}`);
+    return;
+  }
+
+  // Y la vuelta atrás, que es la mitad que faltaba: si un revisor mira un ítem
+  // RETIRADO y dice que está bien, eso es la decisión de devolverlo. Sin esto, la
+  // cola de revisión —que desde la fase 12 pone los retirados primero— era un sitio
+  // donde mirar ítems sobre los que no se podía hacer nada.
+  //
+  // Sólo actúa sobre los retirados: un `valid` sobre uno publicado no cambia nada,
+  // que es lo correcto. Los veredictos intermedios (`too_easy`, `too_hard`,
+  // `bad_distractor`) no restauran: son juicios sobre la calidad, no sobre la
+  // validez, y no contradicen el motivo de la retirada.
+  if (verdict === 'valid') {
+    const row = d.prepare('SELECT status FROM exercises WHERE id = ?').get(exerciseId) as
+      Record<string, unknown> | undefined;
+    if (row !== undefined && row['status'] === 'quarantined') {
+      restoreExercise(d, exerciseId, `revisión humana: ${reviewerKey}`);
+    }
   }
 }
 
@@ -820,6 +851,30 @@ export function saveCalibration(
 export function quarantineExercise(d: DatabaseSync, id: string, reason: string): void {
   d.prepare("UPDATE exercises SET status = 'quarantined', status_reason = ? WHERE id = ?")
     .run(reason, id);
+}
+
+/**
+ * Devuelve un ítem a circulación. La vuelta atrás de la retirada.
+ *
+ * No existía, y la cabecera de `quarantineExercise` daba a entender que sí: dice
+ * que el ítem «sigue existiendo» y que «el caso queda abierto», que es un argumento
+ * sobre poder revisar la decisión. Pero ninguna ruta, ninguna función y ninguna
+ * consulta del proyecto devolvía un ítem a `published`: la retirada era definitiva
+ * en todo el código.
+ *
+ * Importa porque la vigilancia automática RETIRA POR ESTADÍSTICA y se equivoca. En
+ * la fase 11 llegó a retirar 23 ítems sanos de 86 por umbrales mal puestos; con
+ * los umbrales corregidos el falso positivo es raro, no imposible — la puerta está
+ * calibrada a un z por familia de contrastes, no a cero. Un falso positivo
+ * irreversible es material que el motor produjo bien y el banco pierde para
+ * siempre.
+ *
+ * El motivo se conserva en `status_reason` en vez de borrarse: quien mire el ítem
+ * después tiene que poder ver que estuvo retirado y por qué se le devolvió.
+ */
+export function restoreExercise(d: DatabaseSync, id: string, reason: string): void {
+  d.prepare("UPDATE exercises SET status = 'published', status_reason = ? WHERE id = ?")
+    .run(`restaurado: ${reason}`, id);
 }
 
 export function countByStatus(d: DatabaseSync): Record<string, number> {

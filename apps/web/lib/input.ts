@@ -42,6 +42,19 @@ export function opaqueId(v: unknown, fallback: string): string {
   return /^[A-Za-z0-9._:-]+$/.test(t) ? t : fallback;
 }
 
+/**
+ * Texto libre acotado. Para lo que una persona escribe y nadie interpreta.
+ *
+ * Se recorta en vez de rechazarse: perder el final de una nota larga es mejor que
+ * perder la nota. Lo que no se admite es que el cliente decida cuánto ocupa una
+ * fila de la base.
+ */
+export function boundedText(v: unknown, max: number): string | null {
+  if (typeof v !== 'string') return null;
+  const t = v.trim();
+  return t.length === 0 ? null : t.slice(0, max);
+}
+
 /** Lista de identificadores acotada en número y en forma. */
 export function opaqueIdList(raw: string | null): string[] {
   if (raw === null || raw.length === 0) return [];
