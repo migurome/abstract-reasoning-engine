@@ -396,13 +396,33 @@ lógicas. No se corrige subiéndole el coste a mano: si resulta ser más difíci
 dice, eso lo tienen que decir los datos, y es justo la pregunta que la calibración de la fase 11
 existe para contestar.
 
-**Ítems de dificultad extrema.** Medido sobre 4.067 ejercicios de las siete familias: el 9,8 %
-alcanza dificultad ≥ 9, y `series`, `missing_middle`, `grid2x2`, `grid3x3` y `analogy` llegan al
-10. La correlación entre dificultad pedida y medida se mantiene por encima del objetivo de 0,70
-en seis familias (0,71–0,87) **y no en `countgrid`, que da 0,53**: sólo produce niveles 6 y 8, y
-su estrechez ya estaba documentada (doc 04) como consecuencia de tener dos operadores y una banda
-de dificultad de dos niveles. Es un indicador del doc 12.5 sin cumplir, y conviene que se lea así
-y no como un detalle.
+**Ítems de dificultad extrema.** Medido sobre 4.084 ejercicios de las ocho familias, con las tres
+piezas de la fase ya dentro:
+
+| Familia | r (pedida vs medida) | Niveles que alcanza |
+|---|---|---|
+| `series` | 0,82 | 1–10 |
+| `missing_middle` | 0,80 | 2–10 |
+| `grid 2×2` | 0,71 | 2–10 |
+| `grid 3×3` | 0,72 | 3–10 |
+| `analogy` | 0,87 | 2–10 |
+| `setgrid` | 0,85 | 6–9 |
+| `countgrid` | **0,56** | 6 y 8 |
+| `odd_one_out` | 0,77 | 1–9 |
+
+El **10,2 %** del total alcanza dificultad ≥ 9 y cinco familias llegan al 10, así que el tramo
+extremo existe y no hay que forzarlo.
+
+**Siete de ocho cumplen el objetivo de r ≥ 0,70 del doc 12.5 y `countgrid` no**, con 0,56. La
+causa está documentada desde la fase 9 (doc 04): con dos operadores y una banda de dos niveles,
+sólo produce dificultades 6 y 8, y una variable que toma dos valores no puede correlacionar bien
+con una que toma diez. Es un indicador sin cumplir y conviene que se lea así, no como un detalle
+de redondeo; lo que lo arreglaría es ampliar su repertorio de operadores, no retocar la fórmula.
+
+Sobre la cobertura: el objetivo de «al menos 20 ítems válidos en cada nivel 1–10» se cumple en
+agregado, pero **no familia por familia**, y ninguna lo cumple sola. `setgrid`, `countgrid` y
+`odd_one_out` tienen huecos estructurales —el espacio de sus lógicas es discreto y hay niveles
+que ningún tablero alcanza—; las cinco seriales cubren de punta a punta.
 
 **`odd_one_out`** (doc 04, F5). La única familia con la pregunta invertida: no hay casilla tapada
 y la respuesta es una de las celdas a la vista. El motor se ramifica UNA vez, por
