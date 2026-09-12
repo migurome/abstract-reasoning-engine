@@ -253,20 +253,31 @@ const CALIBRATION_TARGET = 250;
 
 /** Una entrega de exploración: el ítem menos observado que quede disponible. */
 function pickUnderExposed(
-  d: DatabaseSync, exclude: readonly string[],
+  d: DatabaseSync, exclude: readonly string[], random: () => number,
 ): Record<string, unknown> | null {
   const placeholders = exclude.map(() => '?').join(',');
-  const r = d.prepare(`
+  // Se traen los menos observados y el desempate se hace AQUÍ, no con RANDOM()
+  // de SQL, para que la fuente de azar sea una sola y se pueda inyectar. Con el
+  // sorteo dentro de la consulta, `npm run cohorte` daba números distintos en
+  // cada pasada —el error medido saltaba de 0,53 a 0,66— y esos números estaban
+  // publicados en los documentos como si fueran mediciones.
+  const rows = d.prepare(`
     SELECT e.*, i.a AS irt_a, i.b AS irt_b, i.c AS irt_c, c.b AS cold_b
     FROM exercises e
     LEFT JOIN item_irt i ON i.exercise_id = e.id
     LEFT JOIN item_coldstart c ON c.exercise_id = e.id
     WHERE e.status = 'published' AND e.elo_n < ?
       ${exclude.length > 0 ? `AND e.id NOT IN (${placeholders})` : ''}
-    ORDER BY e.elo_n ASC, RANDOM()
-    LIMIT 1
-  `).get(CALIBRATION_TARGET, ...exclude);
-  return r === undefined ? null : (r as Record<string, unknown>);
+    ORDER BY e.elo_n ASC
+    LIMIT 24
+  `).all(CALIBRATION_TARGET, ...exclude) as Record<string, unknown>[];
+  if (rows.length === 0) return null;
+
+  // Entre los empatados en el mínimo, uno al azar: si no, el mismo ítem se
+  // serviría una y otra vez hasta alcanzar al siguiente.
+  const min = Number((rows[0] as Record<string, unknown>)['elo_n']);
+  const empatados = rows.filter((r) => Number(r['elo_n']) === min);
+  return empatados[Math.floor(random() * empatados.length)] ?? (rows[0] as Record<string, unknown>);
 }
 
 /**
@@ -308,7 +319,12 @@ function toCandidate(r: Record<string, unknown>): Candidate {
 
 export function pickForAbility(
   d: DatabaseSync, theta: number, exclude: readonly string[], limit = 1,
+  opts: { random?: () => number } = {},
 ): StoredExercise[] {
+  // La fuente de azar se inyecta para que una simulación pueda fijarla. No es un
+  // detalle de tests: sin ella, el guion que mide el efecto de estas fases no es
+  // reproducible, y sus cifras no son mediciones sino anécdotas.
+  const random = opts.random ?? Math.random;
   const window = Math.max(limit * WINDOW_FACTOR, 20);
   // La habilidad se guarda en escala Elo; el modelo trabaja en logits.
   const thetaLogits = eloToLogits(theta);
@@ -317,8 +333,8 @@ export function pickForAbility(
   const taken = [...exclude];
 
   for (let i = 0; i < limit; i++) {
-    if (Math.random() < EXPLORE_RATE) {
-      const row = pickUnderExposed(d, taken);
+    if (random() < EXPLORE_RATE) {
+      const row = pickUnderExposed(d, taken, random);
       if (row !== null) {
         out.push(rowToExercise(row));
         taken.push(row['id'] as string);
@@ -342,7 +358,7 @@ export function pickForAbility(
     if (rows.length === 0) break;
 
     const byId = new Map(rows.map((r) => [r['id'] as string, r]));
-    const pick = pickMostInformative(rows.map(toCandidate), thetaLogits, { topM: TOP_M });
+    const pick = pickMostInformative(rows.map(toCandidate), thetaLogits, { topM: TOP_M, random });
     if (pick === null) break;
 
     out.push(rowToExercise(byId.get(pick.id) as Record<string, unknown>));
@@ -404,6 +420,16 @@ export function explainSelection(
  * pero de cada cosa.
  */
 export function listForReview(d: DatabaseSync, limit = 50): StoredExercise[] {
+  // LO RETIRADO VA PRIMERO, y esto faltaba.
+  //
+  // Esta consulta se escribió antes de que existiera la cuarentena y nunca se
+  // actualizó, así que un ítem retirado por la vigilancia —la señal más fuerte
+  // que el sistema sabe emitir sobre un ejercicio— entraba en la cola ordenado
+  // por su puntuación de calidad como cualquier otro. Como los ítems corruptos
+  // suelen puntuar alto (pasaron las cinco puertas: por eso son corruptos y no
+  // rechazados), quedaban al final de una cola que nadie termina.
+  //
+  // El detector empírico del doc 08.5 disparaba, en fin, contra nadie.
   const rows = d.prepare(`
     WITH ranked AS (
       SELECT *, ROW_NUMBER() OVER (
@@ -412,7 +438,7 @@ export function listForReview(d: DatabaseSync, limit = 50): StoredExercise[] {
       FROM exercises
     )
     SELECT * FROM ranked
-    ORDER BY rk ASC, quality_score ASC, ambiguity_score DESC
+    ORDER BY (status = 'published') ASC, rk ASC, quality_score ASC, ambiguity_score DESC
     LIMIT ?`).all(limit);
   return (rows as Record<string, unknown>[]).map(rowToExercise);
 }
@@ -781,20 +807,6 @@ export function saveCalibration(
     );
   }
   return runId;
-}
-
-export function getIrt(d: DatabaseSync, exerciseId: string): IrtRow | null {
-  const r = d.prepare('SELECT * FROM item_irt WHERE exercise_id = ?').get(exerciseId) as
-    Record<string, unknown> | undefined;
-  if (r === undefined) return null;
-  return {
-    exerciseId: r['exercise_id'] as string,
-    a: Number(r['a']), b: Number(r['b']), c: Number(r['c']),
-    seA: r['se_a'] === null ? null : Number(r['se_a']),
-    seB: r['se_b'] === null ? null : Number(r['se_b']),
-    nResponses: Number(r['n_responses']),
-    rPbis: r['r_pbis'] === null ? null : Number(r['r_pbis']),
-  };
 }
 
 /**

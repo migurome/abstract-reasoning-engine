@@ -120,7 +120,9 @@ it('simula una cohorte y calibra el banco', () => {
 
     for (let t = 0; t < ITEMS_PER_USER; t++) {
       const ab = getAbility(mem, userKey);
-      const picked = pickForAbility(mem, ab.theta, vistos, 1);
+      // La misma semilla gobierna la entrega y las respuestas: sin esto la
+      // simulación daba cifras distintas en cada pasada.
+      const picked = pickForAbility(mem, ab.theta, vistos, 1, { random: r });
       const ex = picked[0];
       if (ex === undefined) break;
       vistos.push(ex.id);
@@ -321,7 +323,7 @@ it('simula una cohorte y calibra el banco', () => {
   }
 
   // ── Efecto en la selección ────────────────────────────────────────────────
-  const ejemplo = pickForAbility(mem, logitsToElo(1.2), [], 3);
+  const ejemplo = pickForAbility(mem, logitsToElo(1.2), [], 3, { random: r });
   console.log(`\n  Para un usuario de habilidad θ=+1,2 la selección sirve ahora:`);
   for (const ex of ejemplo) {
     const par = irt.find((x) => x['exercise_id'] === ex.id);

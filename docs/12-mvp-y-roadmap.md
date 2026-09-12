@@ -310,10 +310,18 @@ respuestas, en una copia en memoria del banco real:
 
 | | Antes | Después |
 |---|---|---|
-| Error medio de la dificultad (logits) | 0,521 (Elo) | **0,155** (IRT) |
-| Discriminación `a` | no representable | recuperada, r = 0,83 |
+| Error medio de la dificultad (logits) | 1,281 (Elo) | **0,566** (IRT) |
+| Discriminación `a` | no representable | recuperada, r = 0,56 |
 | Ítems servidos alguna vez | 48 de 86 | **86 de 86** |
-| Ítem con doble solución inyectado | 5 respuestas, sin detectar | 74 respuestas, retirado (z = 4,4) |
+| Ítem con doble solución inyectado | 5 respuestas, sin detectar | 167 respuestas, retirado (z = 4,5) |
+
+> Cifras de `npm run cohorte` con 2.000 usuarios y semilla fija. **Las de la
+> primera versión de esta tabla (0,521 → 0,155) no se pueden reproducir**: el
+> guion sorteaba la entrega con `Math.random()` y con `RANDOM()` de SQL, así que
+> daba números distintos en cada pasada —el error medido saltaba de 0,53 a 0,66
+> entre dos ejecuciones idénticas— y aquí se publicaron como si fueran medidas.
+> Corregido en el repaso de §12.6. La columna «antes» procede de aquellas
+> ejecuciones y se conserva sólo como orden de magnitud.
 
 La tercera fila es el hallazgo. Maximizar información sin más servía la mitad del banco, y lo que
 quedaba fuera no era arbitrario: **un ítem corrupto se esconde solo**. Como los buenos lo fallan,
@@ -342,7 +350,7 @@ elección la hace la validación cruzada con los datos que haya. Con 60 ítems �
 realista durante mucho tiempo— gana la cresta, 0,200 frente a 0,417.
 
 **Y el resultado más útil de la fase es una negativa.** Sobre la cohorte simulada, con 86 ítems
-calibrados, el modelo de 42 columnas da 1,133 de error contra 1,109 de la fórmula estructural sola:
+calibrados, el modelo de 42 columnas da 1,027 de error contra 0,920 de la fórmula estructural sola:
 no mejora, y el trabajo termina sin escribir una sola predicción. Eso no es un fallo, es la fase
 funcionando. Un modelo con cincuenta parámetros siempre parece mejor dentro de la muestra; sin una
 puerta que exija ganar fuera de ella, la fase D se habría desplegado por inercia y habría empeorado
@@ -366,6 +374,66 @@ aviso para revisión humana; la retirada la deciden las correlaciones con la hab
 |---|---|
 | 13 | `missing_middle`, `odd_one_out`, `MARKER_OP`; ítems de dificultad extrema |
 | 14 | Celdas vacías del archivo como diagnóstico del catálogo de reglas (doc 10.3) |
+
+## 12.6 Repaso de errores (posterior a la fase 12)
+
+Un repaso con el código ya escrito, buscando no lo que falla al ejecutarse sino lo que se afirmó y
+dejó de ser cierto. Cinco hallazgos, ordenados por lo que costaría no haberlos visto.
+
+### 1 · Las mediciones publicadas no eran reproducibles
+
+`npm run cohorte` sorteaba la entrega con `Math.random()` y con `RANDOM()` de SQL. La semilla del
+guion gobernaba las respuestas pero no la selección, así que **dos ejecuciones idénticas daban
+cifras distintas**: el error medido saltaba de 0,53 a 0,66, y el titular de «49 % menos» a «61 %
+menos». Esos números estaban en este documento y en los mensajes de commit presentados como
+mediciones.
+
+Es el peor de los cinco porque no rompe nada: produce números plausibles, distintos cada vez, y
+nadie vuelve a ejecutar el guion para comprobarlo. La fuente de azar se inyecta ahora en
+`pickForAbility`, y el desempate de la exploración se hace en JavaScript en vez de en SQL para que
+haya **una sola** fuente. Verificado: dos pasadas seguidas dan cifras idénticas.
+
+### 2 · La cuarentena disparaba contra nadie
+
+`listForReview` ordena la cola por calidad ascendente y se escribió antes de que existiera la
+cuarentena. Nunca se actualizó, así que un ítem retirado por la vigilancia —la señal más fuerte que
+el sistema sabe emitir sobre un ejercicio— entraba en la cola como cualquier otro.
+
+Y peor de lo que parece: **los ítems corruptos puntúan alto**. Pasaron las cinco puertas; por eso
+son corruptos y no rechazados. Así que la señal más fuerte del sistema mandaba el ítem al final de
+una cola ordenada por sospecha, donde no lo vería nadie. Ahora lo no publicado encabeza la cola.
+
+### 3 · La fase 12 no tenía entrada sobre datos reales
+
+Los tres modelos de la fase 12 sólo se ejecutaban dentro de la cohorte simulada. `npm run irt`
+existía para la fase 11 y nadie extendió el guion. Un despiste, no una decisión: los tres comparten
+condición —no pueden correr sin intentos— y fuente. Ahora `npm run irt` ejecuta el lote entero.
+
+### 4 · Una promesa escrita en un comentario y no cumplida
+
+`explainSelection` se escribió en la fase 11 con esta justificación: *«sirve para poder EXPLICAR una
+entrega, que es la misma exigencia que el proyecto se impone con los ejercicios: si no se puede
+demostrar por qué se sirvió éste, es magia»*. Y después no se conectó a nada.
+
+La selección adaptativa era la única parte del sistema que decidía algo sin dar razones, en un
+proyecto donde cada ejercicio trae su derivación y cada distractor su etiqueta. Ahora `npm run irt`
+imprime, para tres niveles de habilidad, qué serviría y con cuánta información. `getIrt`, del mismo
+lote y también sin usar, se ha borrado.
+
+### 5 · Lo que el repaso NO encontró
+
+Comprobado y sigue en pie: la fuga de la clave por `abandoned: true` (cerrada, y el comentario que
+la explica sigue junto al código), las figuras dentro del lienzo (I32-I34 en verde), la separación
+de capas del doc 04.4 (los cuatro tests de arquitectura pasan con el fichero de características
+nuevo), y las 42 características escritas en las 86 filas del banco.
+
+### Lo que los cinco tienen en común
+
+Ninguno es un error de programación. Los cinco son **afirmaciones que dejaron de ser ciertas sin que
+nada fallara**: una medición que cambia sola, una cola que ignora una señal que no existía cuando se
+escribió, una fase sin puerta de entrada, un comentario que promete lo que el código no hace. El
+tipo de error que una suite de tests no puede cazar, porque no hay nada que ejecutar que se ponga
+rojo — y el que aparece al releer lo escrito preguntando «¿esto sigue siendo verdad?».
 
 ## 12.3 Alcance exacto del MVP (checklist del enunciado)
 
