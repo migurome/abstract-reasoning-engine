@@ -20,6 +20,7 @@ import type { Item, Scene } from '../core/scene.js';
 import { getOperator } from './registry.js';
 import { getTernary } from './ternary.js';
 import { applyMarker, markerCost, markerHolds } from './marker.js';
+import { CELL_FEATURES } from './invariant.js';
 import type { Axis, Binding, Ctx, RuleProgram } from './types.js';
 import { bindingCost, resolveSelector } from './types.js';
 
@@ -203,5 +204,12 @@ export function programCost(program: RuleProgram): number {
 export function programRuleCost(program: RuleProgram): number {
   if (program.ternary !== undefined) return getTernary(program.ternary.op).cost;
   if (program.marker !== undefined) return markerCost(program.marker);
+  if (program.invariant !== undefined) {
+    // El coste del criterio declarado. Sin esta rama salía 0 —`bindings` está
+    // vacío— y `mdlIntendedRules` decía que un intruso no tiene lógica ninguna,
+    // que es exactamente el fallo silencioso que ya se coló con los ternarios.
+    const f = CELL_FEATURES.find((x) => x.id === program.invariant?.feature);
+    return f?.cost ?? 0;
+  }
   return program.bindings.reduce((acc, b) => acc + bindingCost(getOperator(b.op), b), 0);
 }

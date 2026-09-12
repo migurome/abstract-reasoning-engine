@@ -334,6 +334,9 @@ I58  cambiar la orden cambia la casilla resultante: la indirección no es
      decorado
 I59  las cinco opciones llevan el MISMO símbolo
 I60  romper la clave de un ítem de instrucción le quita el veredicto UNIQUE
+I61  G5 caza un SEGUNDO criterio que señala a otra celda (el intruso)
+I62  G1 caza un programa que declara un criterio que el tablero no cumple
+I63  la derivación cita el criterio DECLARADO, no el más barato que se halle
 ```
 
 I56 e I59 son de la clase que más rinde en este proyecto: comprueban que una propiedad **del
@@ -354,6 +357,23 @@ sería incoherente: el marcador es enunciado, no respuesta.
 I57 exige la instrucción EXACTA y no una cualquiera que encaje, y la diferencia importa: si el
 solver leyera otra orden que también explicara el tablero, el ítem tendría dos lecturas y la
 derivación que ve el usuario no sería la que el motor comprobó.
+
+I61-I63 son las del intruso, y existen por una razón concreta: esa familia acepta el 77 % de lo
+que intenta y **sólo una puerta dispara**. Según el criterio del propio proyecto eso es una señal
+de alarma, y la respuesta es la misma que se dio con `setgrid`: no razonar sobre por qué está
+bien, sino romper un tablero sano y comprobar que la puerta lo caza.
+
+I62 cubre un hueco que la primera versión de la vía del intruso tenía y nadie había notado:
+**no existía G1**. G5 busca en todo `H_pred` y se conforma con que haya UNA lectura, así que un
+tablero donde el rasgo que separa no fuera el que el programa declara habría pasado igual, y el
+ejercicio habría salido con una derivación que habla de otra cosa. La derivación es la promesa
+central del producto; tiene que comprobarse contra el ADN y no contra lo que se encuentre.
+
+I61 merece un apunte de método. La primera versión rompía el tablero cambiando el tono de una
+celda, y fallaba en los tableros que ya traían ruido en ese canal: con tres valores distintos no
+hay reparto 4-1 y no se creaba ningún criterio rival, así que la prueba no probaba nada
+precisamente en los ítems difíciles. Ahora iguala el canal en las cinco celdas ANTES de romperlo,
+y así el segundo criterio está garantizado.
 
 ## 11.13 Calibración psicométrica (`packages/psych`)
 

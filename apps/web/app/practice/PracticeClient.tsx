@@ -135,15 +135,20 @@ export default function PracticeClient() {
 
         <p className="sub" style={{ marginBottom: 12 }}>{ex.prompt}</p>
 
-        <div className="boardRows">
-          {ex.rows.map((row, r) => (
-            <div className="board" key={r}>
-              {row.map((cell, c) => (
-                <div key={c} dangerouslySetInnerHTML={{ __html: cell.svg }} />
-              ))}
-            </div>
-          ))}
-        </div>
+        {/* El intruso no tiene tablero: sus cinco celdas SON las cinco opciones,
+            así que pintarlas arriba sería repetir la pregunta. La vista no
+            pregunta de qué familia se trata; le basta con que no vengan filas. */}
+        {ex.rows.length > 0 && (
+          <div className="boardRows">
+            {ex.rows.map((row, r) => (
+              <div className="board" key={r}>
+                {row.map((cell, c) => (
+                  <div key={c} dangerouslySetInnerHTML={{ __html: cell.svg }} />
+                ))}
+              </div>
+            ))}
+          </div>
+        )}
 
         <div className="options">
           {ex.options.map((svg, i) => {

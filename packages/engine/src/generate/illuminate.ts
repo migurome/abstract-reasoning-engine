@@ -51,16 +51,24 @@ export interface Descriptor {
 
 export function describe(e: Exercise): Descriptor {
   // La firma tiene que distinguir un programa de otro, y cada clase de programa la
-  // lleva en un sitio. Sin la rama del marcador, `bindings` está vacío y TODOS los
-  // ejercicios de instrucción compartían la firma `''`: caían en la misma celda del
-  // mapa, el archivo dejaba de verlos como tipos distintos y la iluminación
-  // entregaba 26 tipos donde el muestreo entregaba 27. Lo cazó I52, que es
-  // exactamente para lo que está.
+  // lleva en un sitio distinto. Una clase sin rama propia cae en el caso serial,
+  // donde `bindings` está vacío, y TODOS sus ejercicios comparten la firma `''`:
+  // acaban en la misma celda del mapa y el archivo deja de verlos como tipos
+  // distintos. Ha pasado dos veces en la misma fase —con las instrucciones y con
+  // el intruso—, así que el `switch` completo no es celo: es que este sitio es
+  // fácil de olvidar y el síntoma es silencioso.
+  //
+  // La primera la cazó I52 (la iluminación entregaba 26 tipos donde el muestreo
+  // entregaba 27) y la segunda el informe del demo, que decía «1 combinación
+  // distinta» para una familia con siete criterios.
   const m = e.program.marker;
+  const inv = e.program.invariant;
   const signature = e.program.ternary !== undefined
     ? `${e.program.ternary.op}`
     : m !== undefined
     ? `MARKER:${m.signal}>${m.target}x${m.states.length}`
+    : inv !== undefined
+    ? `INVARIANT:${inv.feature}`
     : e.program.bindings.map((b) => `${b.op}:${String(b.channel)}`).sort().join('+');
 
   return {
@@ -193,7 +201,24 @@ export function illuminate(
   // ── 2 · Iluminación ───────────────────────────────────────────────────────
   const rng: Rng = makeRng(`${baseSeed}|illuminate|${config.family}`);
 
-  for (let i = 0; evaluated < budget; i++) {
+  /**
+   * Tope de SORTEOS, aparte del de evaluaciones.
+   *
+   * Una mutación no aplicable no cuesta evaluación —ver abajo, y es lo correcto—
+   * pero sin un tope eso es un bucle que no termina si NINGUNA mutación es
+   * aplicable. Dejó de ser hipotético al añadir la familia del intruso: su
+   * programa no tiene `bindings` que perturbar, `mutate` devolvía `null` siempre
+   * y `ensureBank` se colgaba al arrancar. El fallo llevaba latente desde la fase
+   * 10 y hacía falta exactamente eso para despertarlo: una familia cuyo genoma no
+   * supiera mutar.
+   *
+   * El tope no sustituye a implementar la mutación que falte —eso se hizo—; es la
+   * red que evita que el siguiente descuido del mismo tipo cuelgue la aplicación
+   * en vez de dar un archivo pequeño.
+   */
+  const maxDraws = budget * 20;
+
+  for (let i = 0; evaluated < budget && i < maxDraws; i++) {
     // Se elige primero una CELDA y luego un ejemplar suyo: así las celdas con
     // pocos ocupantes —las raras, las que interesa desarrollar— reciben tanta
     // atención como las abarrotadas.

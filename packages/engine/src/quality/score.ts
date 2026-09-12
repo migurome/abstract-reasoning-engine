@@ -16,11 +16,10 @@ import { sceneDistance } from '../core/matching.js';
 import { getOperator } from '../rules/registry.js';
 import { getTernary } from '../rules/ternary.js';
 import { markerCost } from '../rules/marker.js';
-import type { RuleProgram } from '../rules/types.js';
+import type { ErrorLabel, RuleProgram } from '../rules/types.js';
 import type { SolveReport } from '../solve/solver.js';
 import type { EliminationMatrix } from './elimination.js';
 import type { AnticueReport } from './anticue.js';
-import type { Candidate } from '../distract/distractors.js';
 import { visualComplexity } from './metrics.js';
 import { channelVaries } from '../core/channels.js';
 import { ITEM_CHANNELS } from '../core/channels.js';
@@ -44,7 +43,17 @@ export function evaluate(args: {
   solve: SolveReport;
   elimination: EliminationMatrix;
   anticue: AnticueReport;
-  distractors: readonly Candidate[];
+  /**
+   * Las opciones que no son la clave, con su etiqueta de error y su distancia.
+   *
+   * `label: null` significa que la opción no se FABRICÓ a partir de un programa
+   * equivocado: es el caso del intruso, donde las otras cuatro opciones son celdas
+   * legítimas del tablero. Las penalizaciones que hablan de la variedad de errores
+   * no se aplican entonces —no hay errores que variar—, pero la de distancias sí,
+   * y ahí es donde más importa: una intrusa que se distingue de un vistazo es un
+   * ejercicio fácil, y una que se parece mucho a las demás es difícil.
+   */
+  distractors: readonly { label: ErrorLabel | null; distance: number }[];
   /**
    * ¿Tiene la incógnita celdas a los dos lados? (doc 08.4, término de +0,60).
    *
@@ -73,8 +82,9 @@ export function evaluate(args: {
   pen('correspondencia entre celdas ambigua', solve.perceptuallyAmbiguous ? 12 : 0);
 
   // ── Distractores ──────────────────────────────────────────────────────────
-  const labels = new Set(distractors.map((d) => d.label)).size;
-  pen('poca variedad de errores', 3 * Math.max(0, distractors.length - labels));
+  const fabricados = distractors.filter((d) => d.label !== null);
+  const labels = new Set(fabricados.map((d) => d.label)).size;
+  pen('poca variedad de errores', 3 * Math.max(0, fabricados.length - labels));
 
   const foils = distractors.filter((d) => d.label === 'LOCAL_PERTURBATION').length;
   pen('distractores arbitrarios', 5 * foils);

@@ -36,7 +36,7 @@ import { DEFAULT_CONFIG, generate, generateFrom } from '../../src/generate/gener
 import type { Exercise } from '../../src/generate/generator.js';
 import { mutate } from '../../src/generate/mutate.js';
 import { archiveExercises, describe as descriptorOf, illuminate } from '../../src/generate/illuminate.js';
-import { getFamily } from '../../src/families/registry.js';
+import { allFamilies, getFamily } from '../../src/families/registry.js';
 import { makeRng } from '../../src/core/rng.js';
 import type { FamilyId } from '../../src/families/types.js';
 
@@ -161,6 +161,36 @@ describe('iluminación', () => {
         `${family}: sumando las dos semillas, de ${ENTREGA} entregados la iluminación trae ` +
         `${tiposLuz} tipos distintos y el muestreo ${tiposMuestreo}`,
       ).toBeGreaterThan(tiposMuestreo);
+    }
+  });
+
+  it('I64 · iluminar TERMINA y da archivo en todas las familias', () => {
+    // Parece trivial y no lo es: una mutación inaplicable no gasta presupuesto —a
+    // propósito, para que la comparación con el muestreo sea justa— y eso convierte
+    // «ninguna mutación es aplicable» en un bucle infinito. Pasó de verdad: la
+    // familia del intruso no tenía mutaciones escritas, `mutate` devolvía `null`
+    // siempre y `ensureBank` se colgaba al arrancar la aplicación, sin error y sin
+    // salida. Es el peor modo de fallo posible y llevaba latente desde la fase 10.
+    //
+    // El test recorre TODAS las familias del registro, no una lista escrita aquí:
+    // la siguiente familia que se añada queda cubierta sin que nadie se acuerde.
+    for (const f of allFamilies()) {
+      const t0 = Date.now();
+      const r = illuminate(`term-${f.id}`, 60, { ...DEFAULT_CONFIG, family: f.id });
+      const ms = Date.now() - t0;
+
+      expect(r.stats.evaluated, `${f.id} no evaluó nada`).toBeGreaterThan(0);
+      expect(r.stats.cells, `${f.id} no llenó ninguna celda del archivo`).toBeGreaterThan(0);
+      expect(ms, `${f.id} tardó ${ms} ms con presupuesto 60`).toBeLessThan(30000);
+
+      // Y la FIRMA tiene que decir algo. Una clase de programa sin rama en
+      // `describe` cae en el caso serial, donde `bindings` está vacío, y todos sus
+      // ejercicios comparten la firma vacía: acaban en la misma celda del mapa y
+      // el archivo deja de distinguirlos. Pasó con las instrucciones y volvió a
+      // pasar con el intruso, las dos veces en silencio, así que aquí queda fijado.
+      for (const e of archiveExercises(r).slice(0, 3)) {
+        expect(descriptorOf(e).signature, `${f.id} produce ejercicios con firma vacía`).not.toBe('');
+      }
     }
   });
 

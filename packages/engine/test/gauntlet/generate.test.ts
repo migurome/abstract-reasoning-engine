@@ -13,7 +13,7 @@ import type { Exercise } from '../../src/generate/generator.js';
 import { canonicalKey } from '../../src/core/canonical.js';
 import { buildElimination } from '../../src/quality/elimination.js';
 import { checkAnticues, governedFeatures } from '../../src/quality/anticue.js';
-import { solveBoard } from '../../src/solve/solver.js';
+import { solveBoard, solveIntruder } from '../../src/solve/solver.js';
 import { programExplainsAll } from '../../src/rules/apply.js';
 import { allFamilies, getFamily } from '../../src/families/registry.js';
 import type { FamilyId } from '../../src/families/types.js';
@@ -59,9 +59,17 @@ function checkInvariants(e: Exercise): Violation[] {
   // I28 · la clave no destaca por ningún rasgo SUPERFICIAL. Los que la propia
   // lógica gobierna no lo son: si la regla es «cada casilla gana un elemento»,
   // contar no es un atajo, es resolver el ejercicio (doc 07.5).
-  const anticue = checkAnticues(scenes, e.keyIndex, governedFeatures(e.program));
-  if (anticue.keySingletons.length > 0) {
-    add('I28', `la clave es única en: ${anticue.keySingletons.join(', ')}`);
+  //
+  // En un INTRUSO no se aplica, y no por comodidad: la clave destaca por
+  // definición —destacar es lo que la hace clave— así que el test de singleton
+  // preguntaría algo sin sentido. Lo que allí vigila esta invariante lo vigila G5,
+  // que es más estricto: no basta con que ningún rasgo destaque, es que ningún
+  // OTRO rasgo puede señalar a otra celda.
+  if (family.questionKind !== 'intruder') {
+    const anticue = checkAnticues(scenes, e.keyIndex, governedFeatures(e.program));
+    if (anticue.keySingletons.length > 0) {
+      add('I28', `la clave es única en: ${anticue.keySingletons.join(', ')}`);
+    }
   }
 
   // I30 · el programa explica TODOS los carriles, no sólo el que lleva a la incógnita.
@@ -88,8 +96,11 @@ function checkInvariants(e: Exercise): Violation[] {
     add('I30', 'el programa no explica todos los carriles');
   }
 
-  // G5 revalidado de forma independiente
-  const solved = solveBoard(e.cells, family, scenes, e.keyIndex);
+  // G5 revalidado de forma independiente, con la pregunta que corresponda: en un
+  // intruso se QUITA la opción del conjunto en vez de sustituir una incógnita.
+  const solved = family.questionKind === 'intruder'
+    ? solveIntruder(e.cells, family, scenes, e.keyIndex)
+    : solveBoard(e.cells, family, scenes, e.keyIndex);
   if (solved.verdict !== 'UNIQUE') add('G5', `veredicto ${solved.verdict}`);
 
   // I29 · reproducibilidad por seed
@@ -101,7 +112,10 @@ function checkInvariants(e: Exercise): Violation[] {
 }
 
 describe('gauntlet de generación', () => {
-  const FAMILIES: FamilyId[] = ['series', 'missing_middle', 'grid2x2', 'grid3x3', 'analogy', 'setgrid', 'countgrid'];
+  const FAMILIES: FamilyId[] = [
+    'series', 'missing_middle', 'grid2x2', 'grid3x3', 'analogy', 'setgrid', 'countgrid',
+    'odd_one_out',
+  ];
 
   for (const familyId of FAMILIES) {
     it(`familia ${familyId}: sin violaciones en ningún nivel de dificultad`, () => {
@@ -154,6 +168,15 @@ describe('gauntlet de generación', () => {
       // en ella, que era lo mismo mientras la incógnita fue siempre la última
       // casilla; `missing_middle` la pone dentro y lo que importa es que tenga
       // predecesor, no que cierre el carril.
+      //
+      // Una familia de INTRUSO no tiene incógnita: la respuesta es una celda a la
+      // vista. La condición no se le aplica, y decirlo así —mirando qué pregunta
+      // la familia, no cómo se llama— es lo que permite que la excepción no sea
+      // un caso especial escondido.
+      if (f.questionKind === 'intruder') {
+        expect(f.unknownIndex, `${f.id} declara incógnita sin tenerla`).toBeLessThan(0);
+        continue;
+      }
       const hasPredecessor = f.axes.some((axis) =>
         f.lanes(axis).some((lane) => lane.indexOf(f.unknownIndex) > 0),
       );

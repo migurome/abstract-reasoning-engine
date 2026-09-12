@@ -178,6 +178,14 @@ código, sino midiendo. Un número que sale 0,0 en las diez condiciones no es ru
 fase 7) y **de instrucción** (un símbolo de la casilla dice qué le pasa al resto, fase 13). El
 solver prueba las tres y se queda con la más barata.
 
+Y una **cuarta** en la fase 13 que además cambia la PREGUNTA: el intruso (`odd_one_out`). En las
+otras tres hay una casilla tapada y se pregunta «si la respuesta fuese ésta, ¿se explicaría el
+tablero?»; aquí no hay nada tapado y la pregunta es «si el intruso fuese éste, ¿qué comparten los
+otros cuatro y cuánto cuesta decirlo?». Misma estrategia y misma escala; distinta construcción del
+tablero que se evalúa: en vez de SUSTITUIR la incógnita por la opción, se QUITA la opción del
+conjunto. Vive en `solveIntruder` y la familia lo declara con `questionKind: 'intruder'`, que es
+la única ramificación por tipo de pregunta que tiene el motor.
+
 La tercera se lee quitando el marcador del tablero y leyendo lo demás como siempre, saltando el
 canal que la orden gobierna. Quitarlo no es una comodidad: la secuencia de órdenes es arbitraria
 por diseño, así que ningún operador la explica, y dejarla dentro haría fracasar la lectura entera

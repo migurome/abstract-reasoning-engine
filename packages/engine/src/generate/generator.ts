@@ -11,7 +11,8 @@
  */
 
 import { canonicalJson, canonicalKey, sceneHash } from '../core/canonical.js';
-import { makeRng } from '../core/rng.js';
+import { sceneDistance } from '../core/matching.js';
+import { makeRng, type Rng } from '../core/rng.js';
 import { hash64 } from '../core/hash.js';
 import { fail, ok, type RejectReason, type Result } from '../core/result.js';
 import type { Scene } from '../core/scene.js';
@@ -19,6 +20,7 @@ import { programCost, programRuleCost, programExplainsAll } from '../rules/apply
 import { getOperator } from '../rules/registry.js';
 import { getTernary, ternaryHolds } from '../rules/ternary.js';
 import { describeMarker } from '../rules/marker.js';
+import { readIntruders } from '../rules/invariant.js';
 import type { ErrorLabel, RuleProgram } from '../rules/types.js';
 import { getFamily } from '../families/registry.js';
 import { unknownIsInterior, type Family, type FamilyId } from '../families/types.js';
@@ -27,7 +29,7 @@ import { selectDistractors } from '../distract/select.js';
 import { buildElimination } from '../quality/elimination.js';
 import { checkAnticues, governedFeatures } from '../quality/anticue.js';
 import { evaluate, type QualityReport } from '../quality/score.js';
-import { duplicateOptions, solveBoard, type SolveReport } from '../solve/solver.js';
+import { duplicateOptions, solveBoard, solveIntruder, type SolveReport } from '../solve/solver.js';
 import { sampleFor } from './sampler.js';
 
 export const ENGINE_VERSION = '0.3.0';
@@ -143,6 +145,15 @@ export function generateFrom(
   const built = family.build(program);
   if (!built.ok) return built;
   const board = built.value;
+
+  // La pregunta invertida tiene su propia vía. Es la ÚNICA ramificación por
+  // `questionKind` del motor, y está aquí porque a partir de este punto todo lo
+  // que sigue presupone una casilla tapada: quién es la clave, quiénes son las
+  // opciones, qué significa que la clave aparezca en el tablero.
+  if (family.questionKind === 'intruder') {
+    return finishIntruder(program, config, seed, family, board, rngShuffle);
+  }
+
   const key = board[family.unknownIndex] as Scene;
 
   // Rechazo temprano: si dos casillas visibles son idénticas, el tablero no evoluciona.
@@ -307,6 +318,150 @@ export function generateFrom(
       keyIndex,
     }),
   );
+
+  return ok({
+    seed, engineVersion: ENGINE_VERSION, config, familyId: family.id,
+    program,
+    cells: board,
+    visualRows: family.visualRows(),
+    unknownIndex: family.unknownIndex,
+    options, keyIndex,
+    derivation: { reasons, whyNot },
+    quality, solve,
+    mdlIntended: programCost(program),
+    mdlIntendedRules: programRuleCost(program),
+    contentHash,
+    prompt: family.prompt(),
+  });
+}
+
+/**
+ * La vía del INTRUSO (doc 04, F5). Mecánica invertida: la respuesta es una de las
+ * celdas a la vista.
+ *
+ * Comparte con la vía normal todo lo que se puede compartir —la evaluación de
+ * calidad, el hash de contenido, los umbrales— y se separa en lo que realmente es
+ * distinto, que es más de lo que parece:
+ *
+ *  · **No hay distractores que fabricar.** Las otras cuatro celdas SON las otras
+ *    cuatro opciones. Toda la capa del doc 07 sobra aquí, y eso no es un atajo:
+ *    un distractor es «el resultado de ejecutar un programa equivocado», y en un
+ *    intruso no hay programa que ejecutar mal, hay un criterio que no se ve.
+ *  · **Que la clave aparezca en el tablero no es un defecto: es la definición.**
+ *    La comprobación que en las demás familias rechaza el ítem aquí lo describe.
+ *  · **La puerta de unicidad es otra pregunta.** `solveIntruder` quita cada opción
+ *    del conjunto en vez de sustituir una incógnita por ella.
+ *
+ * Lo que sí se conserva íntegro es la exigencia: el ítem se rechaza salvo que
+ * exista UNA sola lectura defendible, y sobre el espacio completo de predicados,
+ * no sólo sobre el que el muestreador sabe construir.
+ */
+function finishIntruder(
+  program: RuleProgram, config: GenConfig, seed: string,
+  family: Family, board: readonly Scene[], rngShuffle: Rng,
+): Result<Exercise> {
+  const inv = program.invariant;
+  if (inv === undefined) return fail('NO_PROGRAM_FOUND', 'falta el invariante');
+
+  // G4 · las cinco figuras han de ser distinguibles entre sí. Dos idénticas no
+  // sólo son feas: harían imposible señalar a una de ellas.
+  if (duplicateOptions(board).length > 0) return fail('DUPLICATE_OPTIONS');
+
+  // ── Barajar: el intruso debe caer en posición uniforme ────────────────────
+  const order = rngShuffle.shuffle(board.map((scene, i) => ({ scene, isKey: i === inv.oddIndex })));
+  const optionScenes = order.map((o) => o.scene);
+  const keyIndex = order.findIndex((o) => o.isKey);
+  if (keyIndex < 0) return fail('KEY_MISMATCH');
+
+  // ── G5 · Unicidad: ¿señala algún otro criterio a otra celda? ──────────────
+  const solve = solveIntruder(board, family, optionScenes, keyIndex);
+  if (solve.verdict === 'UNSOLVABLE') {
+    return fail('UNSOLVABLE', 'ningún rasgo separa a una sola celda de las demás');
+  }
+  if (solve.verdict === 'AMBIGUOUS') {
+    return fail('AMBIGUOUS', `${solve.defensible.length} celdas defendibles como intruso`);
+  }
+  if (solve.verdict === 'KEY_NOT_SIMPLEST') return fail('KEY_NOT_SIMPLEST');
+
+  // ── G1 · El criterio DECLARADO es el que señala al intruso ───────────────
+  //
+  // Independiente de G5 y necesario, aunque al principio no lo pusiera: G5 busca
+  // en todo `H_pred` y se conforma con que haya UNA lectura: si el muestreador se
+  // equivocara y construyera un tablero donde el rasgo que separa no es el que el
+  // programa dice, G5 lo aceptaría igual y el ejercicio saldría con una derivación
+  // que habla de otra cosa. La derivación es la promesa central del producto, así
+  // que tiene que comprobarse contra el ADN y no contra lo que se encuentre.
+  const declarada = readIntruders(optionScenes).find((l) => l.feature === inv.feature);
+  if (declarada === undefined) {
+    return fail('RULE_DOES_NOT_EXPLAIN', `el rasgo «${inv.feature}» no separa a ninguna celda`);
+  }
+  if (declarada.index !== keyIndex) return fail('KEY_MISMATCH');
+
+  // ── G3 · El criterio declarado descarta a las otras cuatro y sólo a ellas ─
+  // La misma matriz de eliminación que el resto del motor, con una columna: la
+  // construye `buildElimination`, no este bloque, para que la vía del intruso y
+  // la que revalida el gauntlet no puedan divergir.
+  const elimination = buildElimination(board, family, optionScenes, program);
+  if (elimination.fullySatisfying.length !== 1) return fail('DISTRACTOR_ALSO_CORRECT');
+  if (elimination.fullySatisfying[0] !== keyIndex) return fail('KEY_MISMATCH');
+  if (elimination.decorativeBindings.length > 0) return fail('RULE_ELIMINATES_NOTHING');
+  const rows = elimination.rows;
+
+  // ── Calidad ───────────────────────────────────────────────────────────────
+  // El anti-pistas NO se aplica aquí, y conviene decir por qué en vez de dejarlo
+  // en silencio: su pregunta es «¿destaca la clave por un rasgo que la lógica no
+  // gobierna?», y en un intruso la clave destaca POR DEFINICIÓN — destacar es lo
+  // que la hace clave. Lo que en las demás familias vigila el test de singleton,
+  // aquí lo vigila G5, que es más estricto: no basta con que ningún otro rasgo
+  // destaque, es que ningún otro rasgo puede señalar a otra celda.
+  const anticue = { keySingletons: [], distractorSingletons: [], ok: true };
+  // Las «distancias de los distractores» aquí son lo parecidas que son al intruso
+  // las otras cuatro. No es una analogía forzada: es exactamente la magnitud que
+  // decide si el ítem se ve de un golpe o hay que compararlas una a una, y sin
+  // pasarla la fórmula daba el mismo valor a todos los intrusos.
+  const otras = optionScenes.flatMap((s, i) =>
+    (i === keyIndex ? [] : [{
+      label: null,
+      distance: sceneDistance(optionScenes[keyIndex] as Scene, s),
+    }]));
+  const quality = evaluate({
+    cells: board, options: optionScenes, keyIndex, program, solve, elimination, anticue,
+    distractors: otras,
+  });
+  if (quality.quality < QUALITY_THRESHOLD[config.strictness]) return fail('LOW_QUALITY');
+  if (quality.ambiguity > AMBIGUITY_THRESHOLD[config.strictness]) {
+    return fail('AMBIGUOUS', `puntuación de ambigüedad ${quality.ambiguity}`);
+  }
+
+  // ── Derivación ────────────────────────────────────────────────────────────
+  const reasons = [{
+    text: `En las otras cuatro, ${declarada.text}.`,
+    // Las que el criterio DESCARTA son las que lo cumplen: las cuatro conformes.
+    // La que queda es la respuesta, y así es como se resuelve un intruso.
+    eliminates: rows.flatMap((r, i) => (r[0] === true ? [i] : [])),
+  }];
+  const whyNot = order.flatMap((o, i) => (o.isKey ? [] : [{
+    option: i,
+    label: null as ErrorLabel | null,
+    text: `Cumple el criterio: ${declarada.text}.`,
+  }]));
+
+  const options: ExerciseOption[] = order.map((o) => ({
+    scene: o.scene,
+    isKey: o.isKey,
+    errorLabel: null,
+    bindingIndex: -1,
+    explanation: o.isKey
+      ? `Es la única que no cumple el criterio: en las demás, ${declarada.text}.`
+      : 'Cumple el criterio, así que no es la intrusa.',
+  }));
+
+  const contentHash = hash64(canonicalJson({
+    family: family.id,
+    cells: board.map(canonicalKey),
+    options: optionScenes.map(sceneHash),
+    keyIndex,
+  }));
 
   return ok({
     seed, engineVersion: ENGINE_VERSION, config, familyId: family.id,

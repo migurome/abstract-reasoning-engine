@@ -101,12 +101,31 @@ export interface RuleProgram {
    * atención y el ítem mediría resistencia al ruido.
    */
   readonly marker?: MarkerBinding;
+  /**
+   * Un INVARIANTE que cuatro celdas cumplen y una viola (doc 04, F5).
+   *
+   * La única clase de programa donde no hay nada tapado: la respuesta es una de
+   * las celdas a la vista. Por eso guarda las celdas enteras, como las libres de
+   * un ternario — no hay semilla que propagar ni transición que aplicar, sólo un
+   * conjunto y un rasgo que lo parte en cuatro y uno.
+   */
+  readonly invariant?: InvariantBinding;
 }
 
-/** Qué clase de programa es éste. Las tres son excluyentes. */
-export function programKindOf(p: RuleProgram): 'serial' | 'ternary' | 'marker' {
+/** El invariante instanciado: el rasgo criterial, las celdas y cuál sobra. */
+export interface InvariantBinding {
+  /** Identificador del rasgo de `CELL_FEATURES` que separa al intruso. */
+  readonly feature: string;
+  /** Las cinco celdas, en orden de construcción. El barajado viene después. */
+  readonly cells: readonly Scene[];
+  readonly oddIndex: number;
+}
+
+/** Qué clase de programa es éste. Las cuatro son excluyentes. */
+export function programKindOf(p: RuleProgram): 'serial' | 'ternary' | 'marker' | 'invariant' {
   if (p.ternary !== undefined) return 'ternary';
   if (p.marker !== undefined) return 'marker';
+  if (p.invariant !== undefined) return 'invariant';
   return 'serial';
 }
 

@@ -192,6 +192,15 @@ MEDICIÓN y no del algoritmo:
   sobre un operador sin lista, no llegan al validador: cuestan un sorteo, no una evaluación.
   Cobrárselas hacía perder a la iluminación en `series` (52 celdas frente a 61) por pagar algo que
   nunca ocurrió.
+
+  **Y ese acierto dejó un bucle infinito esperando su ocasión.** Si una mutación inaplicable no
+  gasta presupuesto, «ninguna mutación es aplicable» no termina nunca. Durmió tres fases y despertó
+  con la familia del intruso: su programa no tiene `bindings` que perturbar, `mutate` devolvía
+  `null` siempre y `ensureBank` se colgaba al arrancar la aplicación — sin error, sin salida y sin
+  nada que leer. Se arregló por los dos lados, porque los dos hacían falta: se escribieron las
+  mutaciones que faltaban Y se puso un tope de sorteos, para que el siguiente descuido del mismo
+  tipo dé un archivo pequeño en vez de colgar el proceso. I64 lo fija recorriendo **todas** las
+  familias del registro, no una lista escrita a mano.
 - **Vaciar el archivo por calidad.** Quien consume el archivo se queda con los primeros N, y
   ordenarlos por calidad concentraba esos N en unas pocas celdas: `series` caía de 13 combinaciones
   a 7 y su banda de dificultad de 1-10 a 4-7. El archivo estaba bien; lo que estaba mal era la forma

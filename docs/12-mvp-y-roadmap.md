@@ -372,8 +372,9 @@ aviso para revisión humana; la retirada la deciden las correlaciones con la hab
 
 ### Fase 13 · Hueco interior, instrucciones y el intruso
 
-En curso. Dos de los cuatro puntos hechos, y los dos han sacado a la luz defectos anteriores, que
-es lo que suele pasar cuando se estira una abstracción.
+Hecha. Tres familias de novedades y los cuatro puntos cerrados. Casi todo lo que ha costado no
+estaba en el plan: cada pieza nueva sacó a la luz un defecto anterior, que es lo que suele pasar
+cuando se estira una abstracción.
 
 **`missing_middle`** (doc 04, F2). `[C1][C2][?][C4][C5]`. El plan daba por hecho que obligaría a
 hacer invertibles los operadores; no hace falta, porque el tablero se construye entero hacia
@@ -403,7 +404,28 @@ su estrechez ya estaba documentada (doc 04) como consecuencia de tener dos opera
 de dificultad de dos niveles. Es un indicador del doc 12.5 sin cumplir, y conviene que se lea así
 y no como un detalle.
 
-Pendiente: `odd_one_out`.
+**`odd_one_out`** (doc 04, F5). La única familia con la pregunta invertida: no hay casilla tapada
+y la respuesta es una de las celdas a la vista. El motor se ramifica UNA vez, por
+`questionKind: 'intruder'`, y de ahí salen tres consecuencias que no son negociables: no hay
+distractores que fabricar (las otras cuatro celdas son las otras cuatro opciones), que la clave
+aparezca en el tablero no es un defecto sino la definición, y la puerta de unicidad pregunta otra
+cosa — quita la opción del conjunto en vez de sustituir una incógnita por ella.
+
+El riesgo que el doc anunciaba era real y está medido: el 23 % de los intentos muere por
+`AMBIGUOUS`, y es el único motivo de rechazo que dispara. Con el 77 % de aceptación esta familia
+está por encima de la banda sana del doc 12.5, igual que `setgrid`, y por el mismo motivo —el
+muestreo construye en vez de sortear—; la comprobación de que ninguna puerta se ha dormido no es
+un razonamiento sino I61-I63, que rompen un tablero sano a propósito.
+
+De paso apareció un hueco propio: **la vía del intruso no tenía G1**. G5 se conforma con que
+exista UNA lectura, así que un tablero donde el rasgo que separa no fuera el declarado habría
+pasado, con una derivación hablando de otra cosa. Ahora se comprueba contra el ADN.
+
+**Y la lección de calibración de la fase.** Dos de las tres piezas nuevas resultaron mal MEDIDAS,
+no mal construidas, y de formas opuestas: las instrucciones suben el suelo y no el techo, y el
+intruso se quedaba entre 1 y 5 porque se cobraba sólo el predicado final y no las dimensiones que
+hay que descartar para llegar a él. La segunda se corrigió —la correlación pasó de 0,56 a 0,76— y
+la primera se deja para que la contesten los datos, que es de quien es esa pregunta.
 
 | Fase | Contenido |
 |---|---|
@@ -475,7 +497,7 @@ rojo — y el que aparece al releer lo escrito preguntando «¿esto sigue siendo
 |---|---|
 | Representación de figuras | Completa, con retículos y layouts |
 | ≥ 10 reglas | 7 operadores seriales × 8 canales × 2 semánticas de borde, más 4 conjuntistas: **más de 30** instanciaciones muestreables |
-| ≥ 3 familias | `series`, `grid 2×2`, `grid 3×3`, `analogy`, `setgrid`, `countgrid` → **6** |
+| ≥ 3 familias | `series`, `missing_middle`, `grid 2×2`, `grid 3×3`, `analogy`, `setgrid`, `countgrid`, `odd_one_out` → **8** |
 | Generación procedural | Sí, reproducible por seed |
 | Solucionador | Sí, con las cinco puertas |
 | Distractores | Sí, 11 tipos de mutación etiquetados |
@@ -496,8 +518,10 @@ rojo — y el que aparece al releer lo escrito preguntando «¿esto sigue siendo
   y el doc 08 no debe apoyarse en ellos para nada individual.
 - Adaptatividad (los ítems se sirven por dificultad a priori).
 - Cualquier modelo entrenado (no hay datos todavía; entrenar sería ficción).
-- Familias `missing_middle` y `odd_one_out` (alto riesgo de ambigüedad; requieren el validador ya
-  maduro).
+- ~~Familias `missing_middle` y `odd_one_out`~~ — **implementadas en la fase 13**, y la previsión
+  se cumplió: hacía falta el validador maduro. `odd_one_out` no habría sido posible sin la puerta
+  de unicidad por MDL, y `missing_middle` sacó a la luz dos hipótesis del solver que llevaban
+  desde la fase 2 sin poder ser falsas.
 - El operador `COMBINE` (`c = a ± b` sobre un canal numérico): es ternario como los conjuntistas,
   pero sobre atributos en vez de sobre presencia. La interfaz `TernaryOperator` ya sirve; lo que
   falta es decidir qué significa «sumar tamaños» sin que el resultado desborde el retículo.

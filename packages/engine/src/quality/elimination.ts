@@ -27,6 +27,7 @@ import { getOperator } from '../rules/registry.js';
 import type { Binding, RuleProgram, TernaryBinding } from '../rules/types.js';
 import { getTernary, ternaryHolds } from '../rules/ternary.js';
 import { applyMarker, subjectsOf, type MarkerBinding } from '../rules/marker.js';
+import { readIntruders } from '../rules/invariant.js';
 import { resolveSelector } from '../rules/types.js';
 import type { Item, Scene } from '../core/scene.js';
 import type { Family } from '../families/types.js';
@@ -177,6 +178,22 @@ export function satisfiesMarker(
 export function buildElimination(
   cells: readonly Scene[], family: Family, options: readonly Scene[], program: RuleProgram,
 ): EliminationMatrix {
+  // Un programa de INVARIANTE también tiene una sola lógica: el criterio que
+  // separa al intruso. La columna dice, para cada opción, si el criterio DECLARADO
+  // la descarta — es decir, si la opción lo cumple. Se usa el criterio del ADN y
+  // no el más barato que se encuentre, porque esta matriz es la que comprueba que
+  // el tablero construido dice lo que el programa afirma.
+  if (program.invariant !== undefined) {
+    const inv = program.invariant;
+    const lectura = readIntruders(options).find((l) => l.feature === inv.feature);
+    const irows = options.map((_, i) => [lectura === undefined || lectura.index !== i]);
+    return {
+      rows: irows,
+      fullySatisfying: irows.flatMap((r, i) => (r[0] === false ? [i] : [])),
+      decorativeBindings: irows.every((r) => r[0] !== true) ? [0] : [],
+    };
+  }
+
   // Un programa de instrucción tiene UNA lógica, igual que uno ternario, y el
   // requisito de no-decoración se le aplica igual: si la orden no descarta a nadie,
   // el ítem se resuelve sin leerla.

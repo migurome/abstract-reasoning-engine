@@ -11,6 +11,7 @@ import { makeGrid } from './defs/grid.js';
 import { makeAnalogy } from './defs/analogy.js';
 import { makeSetGrid } from './defs/setgrid.js';
 import { makeCountGrid } from './defs/countgrid.js';
+import { makeOddOneOut } from './defs/oddoneout.js';
 
 const ALL: readonly Family[] = [
   makeSeries(5),
@@ -21,6 +22,7 @@ const ALL: readonly Family[] = [
   makeAnalogy(),
   makeSetGrid(),
   makeCountGrid(),
+  makeOddOneOut(),
 ];
 
 const BY_ID = new Map<FamilyId, Family>(ALL.map((f) => [f.id, f]));
@@ -35,4 +37,4 @@ export function allFamilies(): readonly Family[] {
   return ALL;
 }
 
-export { makeSeries, makeGrid, makeAnalogy, makeSetGrid, makeCountGrid };
+export { makeSeries, makeGrid, makeAnalogy, makeSetGrid, makeCountGrid, makeOddOneOut };

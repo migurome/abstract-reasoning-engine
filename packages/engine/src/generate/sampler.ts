@@ -821,8 +821,9 @@ const MARKER_MIN_DIFFICULTY = 7;
  */
 export function sampleFor(
   rng: Rng, cfg: SampleConfig,
-): SampledProgram | SampledSetProgram | SampledMarkerProgram | null {
+): SampledProgram | SampledSetProgram | SampledMarkerProgram | SampledInvariantProgram | null {
   if (cfg.family.programKind === 'ternary') return sampleTernaryProgram(rng, cfg);
+  if (cfg.family.programKind === 'invariant') return sampleInvariantProgram(rng, cfg);
 
   if (familyAllowsMarker(cfg.family)
       && cfg.targetDifficulty >= MARKER_MIN_DIFFICULTY
@@ -834,4 +835,200 @@ export function sampleFor(
   }
 
   return sampleProgram(rng, cfg);
+}
+
+// ─── Programas de INVARIANTE: el intruso (doc 04, F5) ──────────────────────
+
+/**
+ * Muestreo de un ítem de INTRUSO.
+ *
+ * La condición que hace válido el ejercicio no es que exista un criterio, sino
+ * que **no exista ningún otro**: con cinco figuras y una docena de rasgos
+ * observables, que otra celda sea «la rara» por otro motivo es lo normal, no la
+ * excepción (doc 04, F5). El muestreo se construye entero alrededor de eso.
+ *
+ * La idea, que es lo único que hay que entender aquí:
+ *
+ *   · El rasgo CRITERIAL se reparte 4-1. Es el que señala al intruso.
+ *   · Todo lo demás se reparte 5-0 (constante) o 3-2. **Un reparto 3-2 no señala
+ *     a nadie**, así que da variedad sin crear un criterio rival.
+ *
+ * Sin la variedad, el ítem sería cinco figuras idénticas salvo una y se
+ * resolvería sin razonar. Con variedad repartida al azar, aparecerían criterios
+ * rivales y el ítem sería ambiguo. El 3-2 es exactamente la forma de tener lo uno
+ * sin lo otro, y es comprobable: la puerta G5 lo verifica después sobre el
+ * espacio COMPLETO de predicados, incluidos los que este muestreador no usa.
+ */
+export interface SampledInvariantProgram {
+  readonly program: RuleProgram;
+  readonly feature: string;
+}
+
+/** Cómo se fabrica una celda antes de convertirla en escena. */
+interface CellSpec {
+  glyph: Glyph;
+  count: number;
+  slots: readonly number[];
+  tone: number;
+  fill: number;
+  size: number;
+}
+
+/**
+ * Rasgos que el muestreador sabe CONSTRUIR, con su coste de lectura.
+ *
+ * No es todo `H_pred`: el solver prueba más rasgos de los que esto genera, y así
+ * tiene que ser — un prefiltro más laxo que la puerta deja pasar ítems ambiguos,
+ * que es la lección que dejó `setgrid` (doc 04).
+ */
+const CRITERIA: readonly {
+  id: string; cost: number;
+  /** Aplica el valor `k`-ésimo del rasgo a la plantilla. `null` si no se puede. */
+  apply(spec: CellSpec, variante: number, rng: Rng): CellSpec | null;
+}[] = [
+  {
+    id: 'glifo', cost: 1,
+    apply: (s, v) => {
+      const g = [{ kind: 'circle' }, { kind: 'square' }, { kind: 'triangle' }][v];
+      return g === undefined ? null : { ...s, glyph: g as Glyph };
+    },
+  },
+  {
+    id: 'tono', cost: 1,
+    apply: (s, v) => ({ ...s, tone: [0, 2, 1][v] ?? 0 }),
+  },
+  {
+    id: 'tamaño', cost: 1,
+    apply: (s, v) => ({ ...s, size: [1, 4, 2][v] ?? 1 }),
+  },
+  {
+    id: 'lados', cost: 1,
+    apply: (s, v) => {
+      const n = [3, 6, 4][v];
+      return n === undefined ? null : { ...s, glyph: { kind: 'polygon', n } };
+    },
+  },
+  {
+    id: 'n_elementos', cost: 1,
+    apply: (s, v) => ({ ...s, count: [2, 3, 4][v] ?? 2 }),
+  },
+  {
+    // Los conformes llevan un número PAR de figuras, pero no el mismo: si todos
+    // llevaran dos, el criterio barato sería «hay dos» y la paridad no se leería
+    // nunca. Es la diferencia entre un ítem de 3 y uno de 8.
+    id: 'paridad', cost: 3,
+    apply: (s, v, rng) => ({ ...s, count: v === 0 ? rng.pick([2, 4]) : rng.pick([1, 3]) }),
+  },
+];
+
+/** Rasgos de RUIDO: se reparten 3-2 y por eso no señalan a nadie. */
+const NOISE: readonly { id: string; apply(spec: CellSpec, lado: number): CellSpec }[] = [
+  { id: 'tono', apply: (s, l) => ({ ...s, tone: l === 0 ? 2 : 1 }) },
+  { id: 'tamaño', apply: (s, l) => ({ ...s, size: l === 0 ? 2 : 3 }) },
+  { id: 'relleno', apply: (s, l) => ({ ...s, fill: l === 0 ? 4 : 2 }) },
+];
+
+function sceneFromSpec(spec: CellSpec, layout: Layout, tag: string): Scene | null {
+  if (spec.count < 1 || spec.count > spec.slots.length) return null;
+  const items: Item[] = spec.slots.slice(0, spec.count).map((slot, i) =>
+    makeItem(`${tag}-${i}`, spec.glyph, slot, {
+      size: spec.size, rot: 0, fill: spec.fill, tone: spec.tone,
+      stroke: 2, hatch: 0, flip: 0,
+    }));
+  return { layout, items };
+}
+
+/**
+ * Las dos palancas de dificultad de un intruso, movidas a la vez y por bandas.
+ *
+ * La primera es CUÁNTO CUESTA LEER EL CRITERIO: «todos son círculos» se ve;
+ * «todos tienen un número par de figuras» hay que construirlo. La segunda es
+ * CUÁNTAS DIMENSIONES HAY QUE DESCARTAR antes de dar con él, que es lo que cobra
+ * `residualCost`.
+ *
+ * Van juntas y por bandas porque sortearlas por separado daba una escala con
+ * agujeros: la correlación entre dificultad pedida y medida se quedaba en r = 0,56,
+ * por debajo del objetivo de 0,70 del doc 12.5, y el histograma tenía dos montones
+ * con nada entre medias. No es un defecto de la fórmula: es que sólo había dos
+ * niveles de ruido y dos de criterio, así que sólo había cuatro dificultades
+ * alcanzables.
+ *
+ * Un detalle que arrastra más de lo que parece: un criterio sobre el NÚMERO de
+ * figuras hace variar también las posiciones ocupadas y a veces la paridad, así
+ * que sube el coste residual sin que nadie añada ruido. Por eso ocupa la banda
+ * media aunque su coste propio sea 1.
+ */
+function planFor(difficulty: number): { costes: readonly number[]; ruido: number } {
+  if (difficulty <= 2) return { costes: [1], ruido: 0 };
+  if (difficulty <= 4) return { costes: [1], ruido: 1 };
+  if (difficulty <= 6) return { costes: [1], ruido: 2 };
+  if (difficulty <= 8) return { costes: [3], ruido: 2 };
+  return { costes: [3], ruido: 3 };
+}
+
+export function sampleInvariantProgram(
+  rng: Rng, cfg: SampleConfig,
+): SampledInvariantProgram | null {
+  const n = cfg.family.cellCount;
+  if (n < 4) return null;
+
+  const layout: Layout = { kind: 'ring', n: 8 };
+
+  const plan = planFor(cfg.targetDifficulty);
+  // En la banda media se prefiere el criterio de conteo: su coste propio es 1 pero
+  // arrastra las posiciones ocupadas, y eso lo sitúa entre los baratos y la paridad.
+  const repertorio = cfg.targetDifficulty >= 5 && cfg.targetDifficulty <= 6
+    ? CRITERIA.filter((c) => c.id === 'n_elementos')
+    : CRITERIA.filter((c) => plan.costes.includes(c.cost));
+  const criterio = rng.pick(repertorio.length > 0 ? repertorio : CRITERIA);
+  if (criterio === undefined) return null;
+
+  const base: CellSpec = {
+    glyph: { kind: 'circle' }, count: 2,
+    slots: Array.from({ length: slotCount(layout) }, (_, i) => i),
+    tone: 2, fill: 4, size: 2,
+  };
+
+  const ruidos = rng.shuffle(NOISE.filter((x) => x.id !== criterio.id))
+    .slice(0, plan.ruido);
+
+  const oddIndex = rng.int(n);
+  // El reparto 3-2 del ruido se sortea aparte del intruso: si coincidiera siempre
+  // con él, el ruido dejaría de ser ruido y sería una segunda pista.
+  const lados = ruidos.map(() => rng.shuffle(Array.from({ length: n }, (_, i) => (i < 3 ? 0 : 1))));
+
+  const cells: Scene[] = [];
+  for (let i = 0; i < n; i++) {
+    let spec: CellSpec | null = { ...base };
+    spec = criterio.apply(spec, i === oddIndex ? 1 : 0, rng);
+    if (spec === null) return null;
+    for (let k = 0; k < ruidos.length; k++) {
+      spec = (ruidos[k] as { apply(s: CellSpec, l: number): CellSpec })
+        .apply(spec, (lados[k] as number[])[i] as number);
+    }
+    // Cada celda coloca sus figuras en huecos PROPIOS Y DISTINTOS de los de las
+    // demás. Si dos celdas coincidieran en todo, serían la misma figura y el ítem
+    // se caería por `DUPLICATE_OPTIONS` — era el 41 % de los intentos cuando el
+    // reparto se sorteaba sin más, y no por ningún motivo interesante: con cinco
+    // celdas sacando pares de un conjunto de cuatro huecos, el cumpleaños decide.
+    let sc: Scene | null = null;
+    for (let intento = 0; intento < 30 && sc === null; intento++) {
+      const slots = rng.shuffle([...base.slots]);
+      const cand = sceneFromSpec({ ...spec, slots }, layout, `c${i}`);
+      if (cand === null) return null;
+      const k = canonicalKey(cand);
+      if (!cells.some((c) => canonicalKey(c) === k)) sc = cand;
+    }
+    if (sc === null) return null;
+    cells.push(sc);
+  }
+
+  return {
+    program: {
+      seedScene: cells[0] as Scene,
+      bindings: [],
+      invariant: { feature: criterio.id, cells, oddIndex },
+    },
+    feature: criterio.id,
+  };
 }

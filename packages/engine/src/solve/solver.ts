@@ -32,6 +32,7 @@ import type { Family } from '../families/types.js';
 import { buildTracks, trackSeries } from './tracks.js';
 import { ternaryHolds, ternaryOperators, type TernaryOperator } from '../rules/ternary.js';
 import { inferMarkers, markerCost, withoutMarker } from '../rules/marker.js';
+import { readIntruders } from '../rules/invariant.js';
 
 export interface ChannelExplanation {
   readonly channel: ItemChannel | 'count';
@@ -70,7 +71,7 @@ export interface OptionExplanation {
    * Qué clase de hipótesis explica el tablero. Importa fuera del MDL: la
    * correspondencia entre elementos sólo es un requisito de la lectura serial.
    */
-  readonly mode: 'serial' | 'ternary' | 'marker';
+  readonly mode: 'serial' | 'ternary' | 'marker' | 'invariant';
 }
 
 /** Coste de selector cuando cada traza necesita su propia regla (doc 03.3). */
@@ -531,6 +532,73 @@ export function solveBoard(
     verdict, defensible, costs, mdlMin,
     mdlActiveMin: Number.isFinite(activeOfKey) ? (activeOfKey as number) : mdlMin,
     perceptuallyAmbiguous, explanations,
+  };
+}
+
+/**
+ * Veredicto de unicidad para un ítem de INTRUSO (doc 04, F5; puerta G5).
+ *
+ * Misma estrategia y misma escala que `solveBoard`; distinta construcción. Allí se
+ * SUSTITUYE la incógnita por la opción y se pregunta si el tablero se explica;
+ * aquí se QUITA la opción del conjunto y se pregunta qué comparten las otras
+ * cuatro y cuánto cuesta decirlo.
+ *
+ * La condición de unicidad es la misma —una sola lectura defendible dentro del
+ * margen— pero muerde muchísimo más, y ésa es la razón de que esta familia
+ * estuviera aplazada. En una serie, las lecturas rivales hay que buscarlas; aquí
+ * cada rasgo observable es una candidata, y el modo de fallo dominante no es que
+ * no haya lectura sino que haya DOS señalando a celdas distintas.
+ */
+export function solveIntruder(
+  cells: readonly Scene[], family: Family, options: readonly Scene[], keyIndex: number,
+  epsilon = family.epsilon,
+): SolveReport {
+  const lecturas = readIntruders(options);
+
+  // Coste de señalar a cada opción: la lectura más barata que la acuse.
+  const costs = options.map((_, i) => {
+    const suyas = lecturas.filter((l) => l.index === i);
+    return suyas.length === 0 ? Infinity : Math.min(...suyas.map((l) => l.cost));
+  });
+
+  const explanations: OptionExplanation[] = options.map((_, i) => {
+    const suya = lecturas.find((l) => l.index === i);
+    return {
+      explainable: suya !== undefined,
+      cost: costs[i] as number,
+      activeCost: costs[i] as number,
+      channels: suya === undefined ? [] : [{
+        channel: 'count', axis: 'seq', opId: `INVARIANT:${suya.feature}`,
+        params: {}, cost: suya.cost, shared: true,
+      }],
+      mode: 'invariant',
+    };
+  });
+
+  void cells;
+  const finite = costs.filter((c) => Number.isFinite(c));
+  if (finite.length === 0) {
+    return {
+      verdict: 'UNSOLVABLE', defensible: [], costs, mdlMin: Infinity, mdlActiveMin: Infinity,
+      perceptuallyAmbiguous: false, explanations,
+    };
+  }
+
+  const mdlMin = Math.min(...finite);
+  const defensible = costs.flatMap((c, i) => (Number.isFinite(c) && c <= mdlMin + epsilon ? [i] : []));
+
+  let verdict: Verdict;
+  if (defensible.length > 1) verdict = 'AMBIGUOUS';
+  else if (defensible.length === 0) verdict = 'UNSOLVABLE';
+  else if (defensible[0] !== keyIndex) verdict = 'KEY_NOT_SIMPLEST';
+  else verdict = 'UNIQUE';
+
+  return {
+    verdict, defensible, costs, mdlMin,
+    mdlActiveMin: Number.isFinite(costs[keyIndex]) ? (costs[keyIndex] as number) : mdlMin,
+    // No hay correspondencia entre celdas que seguir: las cinco son independientes.
+    perceptuallyAmbiguous: false,
+    explanations,
   };
 }
 

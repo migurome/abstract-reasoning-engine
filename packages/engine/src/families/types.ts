@@ -27,7 +27,8 @@ import type { TernaryOperatorId } from '../rules/ternary.js';
 import type { Rng } from '../core/rng.js';
 
 export type FamilyId =
-  | 'series' | 'missing_middle' | 'grid2x2' | 'grid3x3' | 'analogy' | 'setgrid' | 'countgrid';
+  | 'series' | 'missing_middle' | 'grid2x2' | 'grid3x3' | 'analogy' | 'setgrid' | 'countgrid'
+  | 'odd_one_out';
 
 /** Plan de muestreo de una familia ternaria: qué relaciones y con qué celdas. */
 export interface TernaryPlan {
@@ -80,7 +81,23 @@ export interface Family {
    * añadir una familia no debe obligar a tocar el núcleo. Con esto, una segunda
    * familia conjuntista funciona sin editar una sola línea fuera de `families/`.
    */
-  readonly programKind?: 'serial' | 'ternary';
+  readonly programKind?: 'serial' | 'ternary' | 'invariant';
+
+  /**
+   * ¿Qué se PREGUNTA? Completar una casilla tapada, o señalar cuál sobra.
+   *
+   * Es una distinción más profunda que la de `programKind`, y por eso va aparte:
+   * `programKind` dice cómo se MUESTREA el ejercicio, esto dice qué forma tiene la
+   * pregunta. Cambia quiénes son las opciones —en un intruso son las propias
+   * celdas—, cambia qué significa que la clave aparezca en el tablero (en las
+   * demás familias es descalificatorio; aquí es la definición) y cambia la
+   * construcción que el solver evalúa: en vez de SUSTITUIR la incógnita por la
+   * opción, QUITA la opción del conjunto.
+   *
+   * Ausente equivale a `'complete'`, que es lo que eran las siete familias
+   * anteriores.
+   */
+  readonly questionKind?: 'complete' | 'intruder';
 
   /**
    * Cómo se muestrea un ejercicio de relación ternaria en esta familia.

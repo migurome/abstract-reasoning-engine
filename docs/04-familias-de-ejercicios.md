@@ -144,7 +144,37 @@ distractores, ni en el evaluador de calidad.
 - **Riesgo específico y severo**: es trivialmente fácil que *varias* celdas sean "la rara" por
   criterios distintos. La validación debe comprobar que **ningún otro predicado del espacio `H_pred`
   señala a otra celda**. Es una condición más dura que la de las demás familias.
-- Se implementa en fase 2 precisamente por eso.
+
+**Implementada en la fase 13, y el riesgo era exactamente el que decía.** El 23 % de los intentos
+se rechaza por `AMBIGUOUS`, y es el único motivo de rechazo que dispara: casi todo lo demás lo
+evita el muestreo construyendo. `H_pred` son diez rasgos de CELDA con coste MDL —el glifo, el
+tono, el número de lados, el de figuras, las posiciones ocupadas, la variedad de formas, la
+paridad y la simetría de la disposición— y la puerta los prueba todos, incluidos los que el
+muestreador no sabe construir. Que el prefiltro sea más estrecho que la puerta es deliberado: al
+revés se cuelan ítems ambiguos, que es la lección que dejó `setgrid`.
+
+**Cómo se mete variedad sin crear criterios rivales.** Un intruso donde las cuatro conformes son
+idénticas se resuelve sin razonar; uno con variedad sorteada al azar tiene dos respuestas. La
+condición exacta es:
+
+> el rasgo CRITERIAL se reparte 4-1; **todo lo demás se reparte 5-0 o 3-2**.
+
+Un reparto 3-2 no señala a nadie. Da variedad y no puede convertirse en criterio, y se comprueba
+solo: `readIntruders` sólo admite lecturas con exactamente una celda discrepante.
+
+**Lo que hubo que corregir al medir, y es el hallazgo interesante de esta familia.** La primera
+versión cobraba como coste de lectura sólo el predicado —entre 1 y 3— y la familia entera se
+quedaba entre las dificultades 1 y 5, incluidos ítems que a ojo son difíciles. No era un fallo de
+la fórmula del doc 08.4 sino **una magnitud mal medida**: en las familias seriales `mdlActiveMin`
+es el coste de describir el TABLERO con todos sus canales, y aquí se estaba cobrando sólo la frase
+final. Falta cobrar las dimensiones que VARÍAN y no son el criterio, porque descartarlas una a una
+es literalmente el trabajo de resolver. Con el residuo incluido, la escala cubre de 1 a 9 y la
+correlación entre dificultad pedida y medida sube de **0,56 a 0,76**.
+
+**Y una limitación que conviene no maquillar**: la familia no produce ítems de dificultad 3 a 5 ni
+de 10. El espacio de predicados es discreto y el coste residual salta de rasgo en rasgo, así que
+hay niveles que ningún tablero alcanza. Es el mismo tipo de estrechez que `countgrid`, y como allí,
+se prefiere decirlo a inventar una palanca que rellene el hueco sin significar nada.
 
 ## 4.3 Cuadro resumen
 
@@ -157,7 +187,7 @@ distractores, ni en el evaluador de calidad.
 | `setgrid` | 8+1 | Alta (2 ejemplos completos) | Medio | 4 | **implementada** |
 | `countgrid` | 8+1 | Alta (2 ejemplos completos) | Bajo | 3 | **implementada** |
 | `missing_middle` | 4+1 | Alta (4 transiciones, sujetas por los dos lados) | Bajo | 3 | **implementada** |
-| `odd_one_out` | 5 | n/a (predicado) | **Muy alto** | — | fase 13 |
+| `odd_one_out` | 5 | n/a (predicado) | **Muy alto** | 4 | **implementada** |
 
 La columna "evidencia" es el mejor predictor de problemas: **a menos transiciones observables,
 más estricta debe ser la puerta de unicidad**. `epsilon` es exactamente esa palanca, y la

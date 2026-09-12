@@ -11,7 +11,8 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { it } from 'vitest';
 
 import { DEFAULT_CONFIG } from '../packages/engine/src/generate/generator.js';
-import { archiveExercises, illuminate } from '../packages/engine/src/generate/illuminate.js';
+import { archiveExercises, describe as describeExercise, illuminate } from '../packages/engine/src/generate/illuminate.js';
+import { allFamilies } from '../packages/engine/src/families/registry.js';
 import { getTernary } from '../packages/engine/src/rules/ternary.js';
 import type { Exercise } from '../packages/engine/src/generate/generator.js';
 import type { FamilyId } from '../packages/engine/src/families/types.js';
@@ -72,7 +73,7 @@ function exerciseHtml(e: Exercise, n: number): string {
   </header>
 
   <p class="prompt">${e.prompt}</p>
-  <div class="boardRows">${boardHtml(e)}</div>
+  ${e.visualRows.length === 0 ? '' : `<div class="boardRows">${boardHtml(e)}</div>`}
   <div class="options">${options}</div>
 
   <div class="verdict" hidden></div>
@@ -116,7 +117,11 @@ it('genera out/demo.html', () => {
   const all: Exercise[] = [];
   const stats: string[] = [];
 
-  const families: FamilyId[] = ['series', 'grid2x2', 'grid3x3', 'analogy', 'setgrid', 'countgrid'];
+  // Se pregunta al registro en vez de repetir la lista: el doc 04.4 dice que
+  // añadir una familia no debe obligar a tocar nada fuera de `families/`, y una
+  // copia escrita a mano lo incumple aunque el día que se escribió estuviera al
+  // día. Ésta se quedó sin `missing_middle` y sin `odd_one_out`.
+  const families: FamilyId[] = allFamilies().map((f) => f.id);
 
   // Se siembra por ILUMINACIÓN, igual que `ensureBank` (doc 05.5). El muestreo con
   // rechazo que había aquí enseñaba un banco que la aplicación ya no construye, y
@@ -134,9 +139,10 @@ it('genera out/demo.html', () => {
     all.push(...ex);
 
     const dif = ex.map((e) => e.quality.difficulty);
-    const firmas = new Set(ex.map((e) => (e.program.ternary !== undefined
-      ? e.program.ternary.op
-      : e.program.bindings.map((b) => `${b.op}:${String(b.channel)}`).sort().join('+'))));
+    // La firma la calcula el motor: recalcularla aquí era una segunda
+    // implementación de lo mismo, y ya divergió una vez — daba la cadena vacía
+    // para toda clase de programa que no fuera serial o ternaria.
+    const firmas = new Set(ex.map((e) => describeExercise(e).signature));
     stats.push(
       `${family}: ${ex.length} ejercicios de ${r.stats.cells} celdas iluminadas `
       + `(${r.stats.evaluated} evaluaciones · ${r.stats.fromMutation} colocados por mutación) `

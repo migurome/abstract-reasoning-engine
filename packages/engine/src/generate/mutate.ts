@@ -19,7 +19,7 @@
  * duplicaría la lógica de las puertas.
  */
 
-import { channelSize } from '../core/channels.js';
+import { channelSize, getChannel, setChannel } from '../core/channels.js';
 import type { ItemChannel } from '../core/channels.js';
 import type { Rng } from '../core/rng.js';
 import type { Scene } from '../core/scene.js';
@@ -32,7 +32,8 @@ export type MutationKind =
   | 'delta' | 'boundary' | 'values' | 'operator' | 'channel'
   | 'axis' | 'seed-value' | 'add-rule' | 'drop-rule'
   | 'ternary-op' | 'ternary-cell'
-  | 'marker-step' | 'marker-signals' | 'marker-target';
+  | 'marker-step' | 'marker-signals' | 'marker-target'
+  | 'invariant-noise' | 'invariant-odd';
 
 export interface Mutation {
   readonly program: RuleProgram;
@@ -231,9 +232,76 @@ function mutateMarker(program: RuleProgram, rng: Rng): Mutation | null {
   }
 }
 
+/**
+ * Mutaciones de un programa de INVARIANTE (el intruso).
+ *
+ * Las dos respetan la condición que hace válido el ítem —el rasgo criterial se
+ * reparte 4-1 y todo lo demás 5-0 o 3-2— porque si la rompieran producirían
+ * candidatos que la puerta G5 rechaza siempre, y mutar dejaría de servir.
+ *
+ * Lo que NO existía y colgaba la aplicación: sin estas dos, `mutate` devolvía
+ * `null` para todo programa de esta familia, y como una mutación inaplicable no
+ * cuesta evaluación, el bucle de iluminación no terminaba nunca.
+ */
+function mutateInvariant(program: RuleProgram, rng: Rng): Mutation | null {
+  const inv = program.invariant;
+  if (inv === undefined || inv.cells.length < 3) return null;
+
+  /** Canal que el criterio LEE. Mutarlo rompería el ejercicio. */
+  const criterial: Record<string, ItemChannel | 'count'> = {
+    tono: 'tone', tamaño: 'size', relleno: 'fill', lados: 'sides', glifo: 'glyph',
+    n_elementos: 'count', paridad: 'count',
+  };
+  const vedado = criterial[inv.feature];
+
+  if (rng.chance(1, 2)) {
+    // Otro reparto 3-2 del RUIDO. Cambia cuántas dimensiones hay que descartar
+    // para llegar al criterio, que es lo que mide el coste residual y por tanto
+    // lo que mueve el ejercicio de casilla en el mapa de dificultad.
+    const libres = (['tone', 'size', 'fill'] as const).filter((c) => c !== vedado);
+    if (libres.length === 0) return null;
+    const ch = rng.pick(libres);
+    const size = channelSize(ch, inv.cells[0]?.layout ?? { kind: 'ring', n: 8 });
+    const a = rng.int(size);
+    const b = (a + 1 + rng.int(Math.max(1, size - 1))) % size;
+    if (a === b) return null;
+
+    const lados = rng.shuffle(inv.cells.map((_, i) => (i < 3 ? 0 : 1)));
+    const cells = inv.cells.map((c, i) => ({
+      ...c,
+      items: c.items.map((it) => setChannel(it, ch, (lados[i] as number) === 0 ? a : b)),
+    }));
+    return { program: { ...program, invariant: { ...inv, cells } }, kind: 'invariant-noise' };
+  }
+
+  // Alejar o acercar al intruso: mismo criterio, otra distancia. Sólo vale en los
+  // rasgos que son el valor de un canal; en los derivados —la paridad, el número
+  // de figuras— «otro valor» significa cambiar el conjunto y no es local.
+  if (vedado === undefined || vedado === 'count' || vedado === 'glyph') return null;
+  const odd = inv.cells[inv.oddIndex];
+  const conforme = inv.cells[(inv.oddIndex + 1) % inv.cells.length];
+  if (odd === undefined || conforme === undefined) return null;
+
+  const size = channelSize(vedado, odd.layout);
+  const suyo = getChannel(odd.items[0] as never, vedado);
+  const ajeno = getChannel(conforme.items[0] as never, vedado);
+  if (suyo === null || ajeno === null) return null;
+
+  const next = (suyo + rng.pick([1, -1, 2, -2]) + size * 2) % size;
+  // Si aterriza en el valor de los conformes deja de haber intruso.
+  if (next === ajeno) return null;
+
+  const cells = inv.cells.map((c, i) => (i !== inv.oddIndex ? c : {
+    ...c,
+    items: c.items.map((it) => setChannel(it, vedado, next)),
+  }));
+  return { program: { ...program, invariant: { ...inv, cells } }, kind: 'invariant-odd' };
+}
+
 /** Un vecino del programa, o `null` si la mutación sorteada no era aplicable. */
 export function mutate(program: RuleProgram, rng: Rng, family: Family): Mutation | null {
   if (program.ternary !== undefined) return mutateTernary(program, rng, family);
   if (program.marker !== undefined) return mutateMarker(program, rng);
+  if (program.invariant !== undefined) return mutateInvariant(program, rng);
   return mutateSerial(program, rng, family);
 }
