@@ -17,6 +17,6 @@ it('vuelca ejercicios en texto', () => {
       console.log(`  ${LET[i]}${o.isKey?' *CLAVE*':'        '}: ` + o.scene.items.map(it =>
         `${it.glyph.kind}${it.glyph.n ?? ''}@s${it.slot} rot${it.attrs.rot} tono${it.attrs.tone} relleno${it.attrs.fill} tam${it.attrs.size}`).join('   ') + `   [${o.errorLabel ?? ''}]`);
     });
-    console.log('  razones: ' + e.derivation.reasons.map(r => r.text).join(' || '));
+    console.log('  razones: ' + e.derivation.reasons.map(r => r.text.es).join(' || '));
   }
 });

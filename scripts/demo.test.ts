@@ -43,18 +43,18 @@ function exerciseHtml(e: Exercise, n: number): string {
     </button>`).join('');
 
   const reasons = e.derivation.reasons.map((r) => `
-    <li>${r.text}
+    <li>${r.text.es}
       <em>descarta ${r.eliminates.filter((x) => x !== e.keyIndex).map((x) => LETTERS[x]).join(', ') || '—'}</em>
     </li>`).join('');
 
   const whyNot = e.derivation.whyNot.map((w) => `
-    <li><b>${LETTERS[w.option]}</b> — ${w.text} <code>${w.label ?? ''}</code></li>`).join('');
+    <li><b>${LETTERS[w.option]}</b> — ${w.text.es} <code>${w.label ?? ''}</code></li>`).join('');
 
   const dna = e.program.ternary !== undefined
     // Se usa el TEXTO del operador y no una glosa fija: la que había decia
     // «posiciones ocupadas» para todos, y eso es falso en los aritméticos, que
     // hablan de CUÁNTOS elementos hay y no de qué huecos ocupan.
-    ? `${e.program.ternary.op}@${e.program.ternary.axis} — ${getTernary(e.program.ternary.op).text}`
+    ? `${e.program.ternary.op}@${e.program.ternary.axis} — ${getTernary(e.program.ternary.op).text.es}`
     : e.program.bindings
       .map((b) => `${b.op}(${String(b.channel)}@${b.axis}${b.params['delta'] !== undefined ? `, Δ=${b.params['delta']}` : ''}${b.params['values'] !== undefined ? `, [${String(b.params['values'])}]` : ''})`)
       .join(' + ');
@@ -72,7 +72,7 @@ function exerciseHtml(e: Exercise, n: number): string {
     </div>
   </header>
 
-  <p class="prompt">${e.prompt}</p>
+  <p class="prompt">${e.prompt.es}</p>
   ${e.visualRows.length === 0 ? '' : `<div class="boardRows">${boardHtml(e)}</div>`}
   <div class="options">${options}</div>
 

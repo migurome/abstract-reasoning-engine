@@ -43,7 +43,9 @@ export function makeSeries(visibleCells = 5, unknownAt = visibleCells): Family {
 
   return {
     id,
-    label: interior ? 'Serie con hueco' : 'Serie',
+    label: interior
+      ? { es: 'Serie con hueco', en: 'Series with a gap' }
+      : { es: 'Serie', en: 'Series' },
     cellCount,
     unknownIndex: unknownAt,
     axes: ['seq'],
@@ -68,6 +70,8 @@ export function makeSeries(visibleCells = 5, unknownAt = visibleCells): Family {
 
     visualRows: () => [all],
 
-    prompt: () => (interior ? '¿Qué figura falta en la serie?' : '¿Qué figura continúa la serie?'),
+    prompt: () => (interior
+      ? { es: '¿Qué figura falta en la serie?', en: 'Which figure is missing from the series?' }
+      : { es: '¿Qué figura continúa la serie?', en: 'Which figure continues the series?' }),
   };
 }

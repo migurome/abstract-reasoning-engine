@@ -57,7 +57,7 @@ function variantOf(seed: Scene, usedChannels: ReadonlySet<string>): Scene | null
 export function makeAnalogy(): Family {
   return {
     id: 'analogy',
-    label: 'Analogía A:B :: C:?',
+    label: { es: 'Analogía A:B :: C:?', en: 'Analogy A:B :: C:?' },
     cellCount: 4,
     unknownIndex: 3,
     axes: ['seq'],
@@ -88,6 +88,6 @@ export function makeAnalogy(): Family {
 
     visualRows: () => [[0, 1], [2, 3]],
 
-    prompt: () => 'A es a B como C es a… ¿cuál?',
+    prompt: () => ({ es: 'A es a B como C es a… ¿cuál?', en: 'A is to B as C is to… which one?' }),
   };
 }

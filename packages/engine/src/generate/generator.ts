@@ -14,6 +14,7 @@ import { canonicalJson, canonicalKey, sceneHash } from '../core/canonical.js';
 import { sceneDistance } from '../core/matching.js';
 import { makeRng, type Rng } from '../core/rng.js';
 import { hash64 } from '../core/hash.js';
+import { joinLocalized, localized, type LocalizedText } from '../core/i18n.js';
 import { fail, ok, type RejectReason, type Result } from '../core/result.js';
 import type { Scene } from '../core/scene.js';
 import { programCost, programRuleCost, programExplainsAll } from '../rules/apply.js';
@@ -50,7 +51,7 @@ export interface ExerciseOption {
   readonly isKey: boolean;
   readonly errorLabel: ErrorLabel | null;
   readonly bindingIndex: number;
-  readonly explanation: string;
+  readonly explanation: LocalizedText;
 }
 
 export interface Exercise {
@@ -67,8 +68,8 @@ export interface Exercise {
   readonly options: readonly ExerciseOption[];
   readonly keyIndex: number;
   readonly derivation: {
-    readonly reasons: readonly { text: string; eliminates: number[] }[];
-    readonly whyNot: readonly { option: number; label: ErrorLabel | null; text: string }[];
+    readonly reasons: readonly { text: LocalizedText; eliminates: number[] }[];
+    readonly whyNot: readonly { option: number; label: ErrorLabel | null; text: LocalizedText }[];
   };
   readonly quality: QualityReport;
   readonly solve: SolveReport;
@@ -76,28 +77,31 @@ export interface Exercise {
   /** Coste de las reglas del generador: la magnitud homóloga de `mdlActiveMin`. */
   readonly mdlIntendedRules: number;
   readonly contentHash: string;
-  readonly prompt: string;
+  readonly prompt: LocalizedText;
 }
 
 const QUALITY_THRESHOLD = { draft: 45, normal: 65, exam: 80 } as const;
 const AMBIGUITY_THRESHOLD = { draft: 40, normal: 15, exam: 0 } as const;
 
 /** Textos legibles de los errores, para la explicación del ejercicio. */
-const ERROR_TEXT: Record<ErrorLabel, string> = {
-  RULE_OMITTED: 'Deja una de las lógicas sin aplicar.',
-  RULE_INVERTED: 'Aplica la lógica en sentido contrario.',
-  RULE_MAGNITUDE: 'Acierta la lógica pero se equivoca en la magnitud del cambio.',
-  PHASE_OFF_BY_ONE: 'Va un paso desfasado respecto a la serie.',
-  LAST_CELL_REPEATED: 'Repite la casilla anterior sin aplicar ninguna lógica.',
-  CHANNEL_SWAPPED: 'Aplica la lógica al atributo equivocado.',
-  WRONG_SELECTOR: 'Aplica la lógica a los elementos equivocados.',
-  WRONG_AXIS: 'Aplica la lógica en la dirección equivocada.',
-  ACCEL_AS_LINEAR: 'Trata como constante un cambio que se acelera en cada paso.',
-  CELL_COPIED: 'Reproduce otra casilla del tablero.',
-  LOCAL_PERTURBATION: 'Altera un detalle de la figura correcta.',
-  SET_WRONG_OP: 'Combina las dos primeras casillas con la operación equivocada.',
-  SET_OPERANDS_SWAPPED: 'Aplica la operación correcta pero cambiando el orden de las dos casillas.',
+const ERROR_TEXT: Record<ErrorLabel, LocalizedText> = {
+  RULE_OMITTED: { es: 'Deja una de las lógicas sin aplicar.', en: 'Leaves one of the logics unapplied.' },
+  RULE_INVERTED: { es: 'Aplica la lógica en sentido contrario.', en: 'Applies the logic in the opposite direction.' },
+  RULE_MAGNITUDE: { es: 'Acierta la lógica pero se equivoca en la magnitud del cambio.', en: 'Gets the logic right but the size of the change wrong.' },
+  PHASE_OFF_BY_ONE: { es: 'Va un paso desfasado respecto a la serie.', en: 'Is one step out of phase with the series.' },
+  LAST_CELL_REPEATED: { es: 'Repite la casilla anterior sin aplicar ninguna lógica.', en: 'Repeats the previous cell without applying any logic.' },
+  CHANNEL_SWAPPED: { es: 'Aplica la lógica al atributo equivocado.', en: 'Applies the logic to the wrong attribute.' },
+  WRONG_SELECTOR: { es: 'Aplica la lógica a los elementos equivocados.', en: 'Applies the logic to the wrong elements.' },
+  WRONG_AXIS: { es: 'Aplica la lógica en la dirección equivocada.', en: 'Applies the logic in the wrong direction.' },
+  ACCEL_AS_LINEAR: { es: 'Trata como constante un cambio que se acelera en cada paso.', en: 'Treats as constant a change that accelerates at each step.' },
+  CELL_COPIED: { es: 'Reproduce otra casilla del tablero.', en: 'Reproduces another cell of the board.' },
+  LOCAL_PERTURBATION: { es: 'Altera un detalle de la figura correcta.', en: 'Alters a detail of the correct figure.' },
+  SET_WRONG_OP: { es: 'Combina las dos primeras casillas con la operación equivocada.', en: 'Combines the first two cells with the wrong operation.' },
+  SET_OPERANDS_SWAPPED: { es: 'Aplica la operación correcta pero cambiando el orden de las dos casillas.', en: 'Applies the right operation but swaps the order of the two cells.' },
 };
+
+/** Sin etiqueta no hay nada que explicar, pero el campo sigue existiendo. */
+const NO_TEXT: LocalizedText = { es: '', en: '' };
 
 export function generate(seed: string, config: GenConfig = DEFAULT_CONFIG): Result<Exercise> {
   const family: Family = getFamily(config.family);
@@ -272,13 +276,16 @@ export function generateFrom(
   }
 
   // ── Derivación: subproducto de la validación, no un texto inventado ───────
-  const unaSola = (text: string): { text: string; eliminates: number[] }[] => [{
+  const unaSola = (text: LocalizedText): { text: LocalizedText; eliminates: number[] }[] => [{
     text,
     eliminates: elimination.rows.flatMap((row, i) => (row[0] === true ? [i] : [])),
   }];
 
-  const reasons = program.ternary !== undefined
-    ? unaSola(`En cada fila, ${getTernary(program.ternary.op).text}.`)
+  const ternaria = program.ternary;
+  const reasons = ternaria !== undefined
+    ? unaSola(localized((t, L) =>
+        t(`En cada fila, ${getTernary(ternaria.op).text[L]}.`,
+          `In each row, ${getTernary(ternaria.op).text[L]}.`)))
     : program.marker !== undefined
     ? unaSola(describeMarker(program.marker))
     : program.bindings.map((b, j) => ({
@@ -286,17 +293,20 @@ export function generateFrom(
         eliminates: elimination.rows.flatMap((row, i) => (row[j] === true ? [i] : [])),
       }));
 
-  const bindingText = (idx: number): string => {
+  const bindingText = (idx: number): LocalizedText => {
     const b = program.bindings[idx];
-    if (b === undefined) return '';
-    return ` Lógica afectada: «${getOperator(b.op).describe(b.params, b.channel, b.selector)}»`;
+    if (b === undefined) return NO_TEXT;
+    const d = getOperator(b.op).describe(b.params, b.channel, b.selector);
+    return localized((t, L) => t(` Lógica afectada: «${d[L]}»`, ` Logic involved: «${d[L]}»`));
   };
 
   const whyNot = order.flatMap((o, i) =>
     o.isKey ? [] : [{
       option: i,
       label: o.label,
-      text: o.label === null ? '' : ERROR_TEXT[o.label] + (o.bindingIndex >= 0 ? bindingText(o.bindingIndex) : ''),
+      text: o.label === null
+        ? NO_TEXT
+        : joinLocalized([ERROR_TEXT[o.label], o.bindingIndex >= 0 ? bindingText(o.bindingIndex) : NO_TEXT], ''),
     }],
   );
 
@@ -306,8 +316,8 @@ export function generateFrom(
     errorLabel: o.label,
     bindingIndex: o.bindingIndex,
     explanation: o.isKey
-      ? 'Cumple todas las lógicas del tablero.'
-      : o.label === null ? '' : ERROR_TEXT[o.label],
+      ? { es: 'Cumple todas las lógicas del tablero.', en: 'It satisfies every logic on the board.' }
+      : o.label === null ? NO_TEXT : ERROR_TEXT[o.label],
   }));
 
   const contentHash = hash64(
@@ -434,8 +444,9 @@ function finishIntruder(
   }
 
   // ── Derivación ────────────────────────────────────────────────────────────
+  const criterio = declarada.text;
   const reasons = [{
-    text: `En las otras cuatro, ${declarada.text}.`,
+    text: localized((t, L) => t(`En las otras cuatro, ${criterio[L]}.`, `In the other four, ${criterio[L]}.`)),
     // Las que el criterio DESCARTA son las que lo cumplen: las cuatro conformes.
     // La que queda es la respuesta, y así es como se resuelve un intruso.
     eliminates: rows.flatMap((r, i) => (r[0] === true ? [i] : [])),
@@ -443,7 +454,7 @@ function finishIntruder(
   const whyNot = order.flatMap((o, i) => (o.isKey ? [] : [{
     option: i,
     label: null as ErrorLabel | null,
-    text: `Cumple el criterio: ${declarada.text}.`,
+    text: localized((t, L) => t(`Cumple el criterio: ${criterio[L]}.`, `It meets the criterion: ${criterio[L]}.`)),
   }]));
 
   const options: ExerciseOption[] = order.map((o) => ({
@@ -452,8 +463,9 @@ function finishIntruder(
     errorLabel: null,
     bindingIndex: -1,
     explanation: o.isKey
-      ? `Es la única que no cumple el criterio: en las demás, ${declarada.text}.`
-      : 'Cumple el criterio, así que no es la intrusa.',
+      ? localized((t, L) => t(`Es la única que no cumple el criterio: en las demás, ${criterio[L]}.`,
+                              `It is the only one that fails the criterion: in the others, ${criterio[L]}.`))
+      : { es: 'Cumple el criterio, así que no es la intrusa.', en: 'It meets the criterion, so it is not the odd one out.' },
   }));
 
   const contentHash = hash64(canonicalJson({

@@ -16,7 +16,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { DEFAULT_CONFIG, allFamilies, generate, type FamilyId, type RejectReason } from '@are/engine';
 import { renderScene } from '@are/render';
-import { cellSizeFor, renderBoardRows } from '../../lib/board.js';
+import { cellSizeFor, renderBoardRows } from '@are/render';
 import { dnaLines } from '../../lib/dna.js';
 
 const LETTERS = ['A', 'B', 'C', 'D', 'E'];
@@ -156,7 +156,7 @@ export default function StudioClient() {
             <span className="mono small">hash {r.value.contentHash}</span>
           </div>
 
-          <p className="small" style={{ margin: '0 0 10px' }}>{r.value.prompt}</p>
+          <p className="small" style={{ margin: '0 0 10px' }}>{r.value.prompt.es}</p>
 
           <div className="boardRows">
             {renderBoardRows(r.value.cells, r.value.visualRows, r.value.unknownIndex, cellSizeFor(r.value.visualRows, 96))
@@ -194,7 +194,7 @@ export default function StudioClient() {
               <ul className="clean reasons">
                 {r.value.derivation.reasons.map((x, i) => (
                   <li key={i}>
-                    {x.text}{' '}
+                    {x.text.es}{' '}
                     <em>descarta {x.eliminates.filter((k) => k !== r.value.keyIndex).map((k) => LETTERS[k]).join(', ') || '—'}</em>
                   </li>
                 ))}

@@ -8,6 +8,7 @@
  * entender 8 formas.
  */
 
+import type { Locale, LocalizedText } from '../core/i18n.js';
 import type { Channel, ItemChannel } from '../core/channels.js';
 import type { TernaryOperatorId } from './ternary.js';
 import type { MarkerBinding } from './marker.js';
@@ -292,7 +293,7 @@ export interface RuleOperator {
 
   cost(params: Params): number;
 
-  describe(params: Params, channel: Channel, selector: Selector): string;
+  describe(params: Params, channel: Channel, selector: Selector): LocalizedText;
 }
 
 // ─── Selectores ─────────────────────────────────────────────────────────────
@@ -311,12 +312,18 @@ export function resolveSelector(scene: Scene, sel: Selector): readonly number[] 
   }
 }
 
-export function selectorText(sel: Selector): string {
+export function selectorText(sel: Selector, L: Locale): string {
   switch (sel.kind) {
-    case 'all': return 'todos los elementos';
-    case 'glyph': return `los elementos de tipo «${sel.glyph}»`;
-    case 'slot': return `el elemento de la posición ${sel.slot}`;
-    case 'index': return `el elemento ${sel.i + 1}`;
+    case 'all':
+      return L === 'es' ? 'todos los elementos' : 'all the elements';
+    case 'glyph':
+      return L === 'es'
+        ? `los elementos de tipo «${glyphText(sel.glyph, L)}»`
+        : `the «${glyphText(sel.glyph, L)}» elements`;
+    case 'slot':
+      return L === 'es' ? `el elemento de la posición ${sel.slot}` : `the element in position ${sel.slot}`;
+    case 'index':
+      return L === 'es' ? `el elemento ${sel.i + 1}` : `element ${sel.i + 1}`;
   }
 }
 
@@ -343,9 +350,16 @@ export function agree(sel: Selector, singular: string, plural: string): string {
   return selectorIsPlural(sel) ? plural : singular;
 }
 
-/** Complemento «de …» con la contracción obligatoria: «del elemento», no «de el». */
-export function ofSelector(sel: Selector): string {
-  const t = selectorText(sel);
+/**
+ * Complemento «de …».
+ *
+ * En español hay que contraer —«del elemento», nunca «de el»—; en inglés el
+ * complemento es siempre «of …» y no hay nada que contraer. La asimetría se
+ * resuelve aquí y no en cada `describe`, que es donde estaba el fallo original.
+ */
+export function ofSelector(sel: Selector, L: Locale): string {
+  const t = selectorText(sel, L);
+  if (L === 'en') return `of ${t}`;
   return t.startsWith('el ') ? `del ${t.slice(3)}` : `de ${t}`;
 }
 
@@ -359,14 +373,47 @@ export function bindingCost(op: RuleOperator, b: Binding): number {
   return op.cost(b.params) + SELECTOR_COST[b.selector.kind] + AXIS_COST[b.axis];
 }
 
-export const CHANNEL_NAME: Record<string, string> = {
-  size: 'el tamaño', rot: 'la orientación', fill: 'el relleno', tone: 'el tono',
-  stroke: 'el grosor', hatch: 'la trama', flip: 'la reflexión', slot: 'la posición',
-  glyph: 'la forma', sides: 'el número de lados', count: 'el número de elementos',
+export const CHANNEL_NAME: Record<string, LocalizedText> = {
+  size: { es: 'el tamaño', en: 'the size' },
+  rot: { es: 'la orientación', en: 'the orientation' },
+  fill: { es: 'el relleno', en: 'the fill' },
+  tone: { es: 'el tono', en: 'the tone' },
+  stroke: { es: 'el grosor del trazo', en: 'the line thickness' },
+  hatch: { es: 'la trama', en: 'the hatching' },
+  flip: { es: 'la reflexión', en: 'the reflection' },
+  slot: { es: 'la posición', en: 'the position' },
+  glyph: { es: 'la forma', en: 'the shape' },
+  sides: { es: 'el número de lados', en: 'the number of sides' },
+  count: { es: 'el número de elementos', en: 'the number of elements' },
 };
 
-export function channelText(ch: Channel): string {
-  return CHANNEL_NAME[ch] ?? ch;
+export function channelText(ch: Channel, L: Locale): string {
+  return CHANNEL_NAME[ch]?.[L] ?? ch;
+}
+
+/**
+ * Nombre de un tipo de glifo.
+ *
+ * Los identificadores del alfabeto son palabras inglesas porque son código
+ * (`'triangle'`, `'arrow'`), y la derivación en español los venía enseñando tal
+ * cual: «los elementos de tipo “arrow”». Es la clase de detalle que delata que
+ * el texto no está escrito para quien lo lee.
+ */
+export const GLYPH_NAME: Record<string, LocalizedText> = {
+  dot: { es: 'punto', en: 'dot' },
+  circle: { es: 'círculo', en: 'circle' },
+  triangle: { es: 'triángulo', en: 'triangle' },
+  square: { es: 'cuadrado', en: 'square' },
+  polygon: { es: 'polígono', en: 'polygon' },
+  star: { es: 'estrella', en: 'star' },
+  line: { es: 'línea', en: 'line' },
+  arrow: { es: 'flecha', en: 'arrow' },
+  cross: { es: 'cruz', en: 'cross' },
+  arc: { es: 'arco', en: 'arc' },
+};
+
+export function glyphText(kind: string, L: Locale): string {
+  return GLYPH_NAME[kind]?.[L] ?? kind;
 }
 
 export type { ItemChannel };

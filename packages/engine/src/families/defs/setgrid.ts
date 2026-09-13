@@ -104,8 +104,8 @@ function setPlan(rng: Rng, difficulty: number): TernaryPlan {
 export function makeSetGrid(): Family {
   return makeTernaryGrid(
     'setgrid',
-    'Matriz conjuntista 3×3',
-    '¿Qué figura completa la tercera fila?',
+    { es: 'Matriz conjuntista 3×3', en: 'Set-relation 3×3 matrix' },
+    { es: '¿Qué figura completa la tercera fila?', en: 'Which figure completes the third row?' },
     // Dos filas completas son dos demostraciones independientes de la relación:
     // se puede exigir un criterio comparable al de la serie.
     4,

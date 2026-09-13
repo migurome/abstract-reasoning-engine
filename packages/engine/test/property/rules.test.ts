@@ -14,6 +14,7 @@ import fc from 'fast-check';
 import { allOperators, getOperator, inferenceOperators } from '../../src/rules/registry.js';
 import type { Params, RuleOperator, Selector } from '../../src/rules/types.js';
 import { makeRng } from '../../src/core/rng.js';
+import type { LocalizedText } from '../../src/core/i18n.js';
 import { makeItem, type Scene } from '../../src/core/scene.js';
 import { applyProgram, programExplainsAll } from '../../src/rules/apply.js';
 import type { RuleProgram } from '../../src/rules/types.js';
@@ -336,14 +337,44 @@ describe('textos de derivación', () => {
     ['COUNT_DELTA', 'count', { delta: 1 }],
   ];
 
-  function allTexts(): string[] {
+  function allTexts(): LocalizedText[] {
     return CASES.flatMap(([op, ch, params]) =>
       SELECTORS.map((sel) => getOperator(op as never).describe(params, ch as never, sel)),
     );
   }
 
+  /** Cada frase etiquetada con su caso, para que un fallo diga cuál se ha roto. */
+  function labelled(): { at: string; text: LocalizedText }[] {
+    return CASES.flatMap(([op, ch, params]) =>
+      SELECTORS.map((sel) => ({
+        at: `${op}/${ch}/${sel.kind}`,
+        text: getOperator(op as never).describe(params, ch as never, sel),
+      })),
+    );
+  }
+
+  // ── El invariante del consumidor ──────────────────────────────────────────
+  //
+  // La plataforma EPSO rechaza una pregunta con un idioma vacío, y con razón: un
+  // hueco en blanco en la interfaz inglesa es una pregunta incontestable. Que el
+  // tipo sea `LocalizedText` obliga a que el campo EXISTA, no a que tenga texto:
+  // `{ es: '…', en: '' }` compila igual de bien. Esto es lo que cierra el hueco.
+  it('ningún operador se queda sin uno de los dos idiomas', () => {
+    const bad = labelled()
+      .filter(({ text }) => text.es.trim().length === 0 || text.en.trim().length === 0)
+      .map(({ at }) => at);
+    expect(bad).toEqual([]);
+  });
+
+  it('las dos versiones dicen cosas distintas, no la misma copiada', () => {
+    // Un `describe` nuevo que devuelva el español en los dos huecos pasaría la
+    // comprobación de arriba sin haber traducido nada. Aquí no.
+    const bad = labelled().filter(({ text }) => text.es === text.en).map(({ at }) => at);
+    expect(bad).toEqual([]);
+  });
+
   it('nunca dicen «de el»: la contracción es obligatoria', () => {
-    const bad = allTexts().filter((t) => / de el /.test(t));
+    const bad = allTexts().filter((t) => / de el /.test(t.es));
     expect(bad).toEqual([]);
   });
 
@@ -351,32 +382,45 @@ describe('textos de derivación', () => {
     // Con sujeto plural explícito («todos los elementos»), un verbo acabado en
     // vocal sin «n» es una falta de concordancia.
     const bad: string[] = [];
-    for (const [op, ch, params] of CASES) {
-      for (const sel of SELECTORS) {
-        const t = getOperator(op as never).describe(params, ch as never, sel);
-        const m = /^(Todos los elementos|Los elementos de tipo «[^»]+») (\S+)/.exec(t);
-        if (m !== null && !(m[2] as string).endsWith('n')) bad.push(`${op}/${ch}: ${t}`);
-      }
+    for (const { at, text } of labelled()) {
+      const m = /^(Todos los elementos|Los elementos de tipo «[^»]+») (\S+)/.exec(text.es);
+      if (m !== null && !(m[2] as string).endsWith('n')) bad.push(`${at}: ${text.es}`);
     }
     expect(bad).toEqual([]);
   });
 
-  it('empiezan por mayúscula y terminan en punto', () => {
-    const bad = allTexts().filter((t) => !/^[A-ZÁÉÍÓÚÑ]/.test(t) || !t.endsWith('.'));
+  it('el verbo inglés concuerda con el sujeto', () => {
+    // La simetría del caso anterior: en inglés la marca va en el SINGULAR, así
+    // que un sujeto plural con verbo en «-s» («all the elements rotates») es el
+    // mismo fallo visto del revés.
+    const bad: string[] = [];
+    for (const { at, text } of labelled()) {
+      const m = /^(All the elements|The «[^»]+» elements) (\S+)/.exec(text.en);
+      if (m !== null && /s$/.test(m[2] as string)) bad.push(`${at}: ${text.en}`);
+    }
+    expect(bad).toEqual([]);
+  });
+
+  it('empiezan por mayúscula y terminan en punto, en los dos idiomas', () => {
+    const bad = labelled()
+      .filter(({ text }) =>
+        !/^[A-ZÁÉÍÓÚÑ]/.test(text.es) || !text.es.endsWith('.')
+        || !/^[A-Z]/.test(text.en) || !text.en.endsWith('.'))
+      .map(({ at }) => at);
     expect(bad).toEqual([]);
   });
 
   it('los plurales con tilde se forman bien', () => {
     // «posición» pierde la tilde en plural. Añadir «es» a la forma acentuada daba
     // «2 posiciónes», que es justo el tipo de detalle que delata un texto generado.
-    const bad = CASES.flatMap(([op, ch, params]) =>
-      SELECTORS.map((sel) => getOperator(op as never).describe(params, ch as never, sel)),
-    ).filter((t) => /[áéíóú]\w*es/.test(t));
+    const bad = allTexts().filter((t) => /[áéíóú]\w*es\b/.test(t.es));
     expect(bad).toEqual([]);
   });
 
   it('no quedan huecos ni dobles espacios', () => {
-    const bad = allTexts().filter((t) => /\s{2,}|undefined|NaN/.test(t));
+    const bad = labelled()
+      .filter(({ text }) => /\s{2,}|undefined|NaN/.test(text.es) || /\s{2,}|undefined|NaN/.test(text.en))
+      .map(({ at }) => at);
     expect(bad).toEqual([]);
   });
 });

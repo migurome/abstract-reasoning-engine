@@ -1,16 +1,22 @@
 /**
- * Render de tableros por filas, compartido por las tres vistas.
+ * Render de tableros por filas.
  *
  * Una serie es una fila de seis, una matriz 3x3 son tres filas de tres y una
  * analogía son dos filas de dos. La diferencia vive entera en `visualRows`, que
- * es lo que declara la familia; aquí solo se traduce a SVG. Ninguna vista debe
- * volver a saber qué forma tiene cada familia.
+ * es lo que declara la familia; aquí solo se traduce a SVG. Ningún consumidor
+ * debe volver a saber qué forma tiene cada familia.
  *
- * Sin `server-only` a propósito: el laboratorio genera y pinta en el navegador.
+ * Vivía en la web. Se trajo aquí cuando apareció un segundo consumidor —el
+ * exportador del banco para la plataforma EPSO—, que no puede depender de una
+ * aplicación Next para pintar un tablero. Dos copias habrían divergido, y lo que
+ * vería el candidato en EPSO dejaría de ser lo que se revisó en la web.
+ *
+ * Sin dependencias de navegador ni de servidor: el laboratorio genera y pinta en
+ * el cliente, y el exportador en Node.
  */
 
-import { renderScene, renderUnknown } from '@are/render';
 import type { Scene } from '@are/engine';
+import { renderScene, renderUnknown } from './svg.js';
 
 export interface CellDTO {
   svg: string;

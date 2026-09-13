@@ -23,7 +23,7 @@ import {
   allFamilies, DEFAULT_CONFIG, FEATURE_NAMES, generate, type Exercise,
 } from '@are/engine';
 import {
-  countByStatus, getAbility, openMemoryDb, pickForAbility, quarantineExercise,
+  countByStatus, getAbility, getExercise, openMemoryDb, pickForAbility, quarantineExercise,
   recordAttempt, restoreExercise, saveExercise, saveReview, toSaveInput,
 } from '../src/db.js';
 
@@ -209,5 +209,46 @@ describe('banco', () => {
       const reglas = d.prepare('SELECT COUNT(*) AS n FROM exercise_rules').get() as Record<string, unknown>;
       expect(Number(reglas['n']), `${f.id}: sin filas en exercise_rules`).toBeGreaterThan(0);
     }
+  });
+});
+
+describe('filas anteriores al bilingüe', () => {
+  type Texto = { es: string; en: string };
+  type Der = { reasons: { text: Texto }[]; whyNot: { text: Texto }[] };
+
+  it('I77 · una fila vieja se lee con su español y el inglés VACÍO, nunca copiado', () => {
+    const d = fresh();
+    const id = seed(d, 1)[0] as string;
+    const nueva = getExercise(d, id)!;
+    const der = nueva.derivation as Der;
+    const opts = nueva.options as { explanation: Texto }[];
+
+    // La fila se reescribe tal como la guardaba el motor antes: cadenas en español.
+    d.prepare('UPDATE exercises SET prompt = ?, options = ?, derivation = ? WHERE id = ?').run(
+      nueva.prompt.es,
+      JSON.stringify(opts.map((o) => ({ ...o, explanation: o.explanation.es }))),
+      JSON.stringify({
+        reasons: der.reasons.map((r) => ({ ...r, text: r.text.es })),
+        whyNot: der.whyNot.map((w) => ({ ...w, text: w.text.es })),
+      }),
+      id,
+    );
+
+    const vieja = getExercise(d, id)!;
+    const vDer = vieja.derivation as Der;
+    const soloEs = (t: Texto): Texto => ({ es: t.es, en: '' });
+    expect(vieja.prompt).toEqual(soloEs(nueva.prompt));
+    expect(vDer.reasons.map((r) => r.text)).toEqual(der.reasons.map((r) => soloEs(r.text)));
+    expect(vDer.whyNot.map((w) => w.text)).toEqual(der.whyNot.map((w) => soloEs(w.text)));
+    expect((vieja.options as { explanation: Texto }[]).map((o) => o.explanation))
+      .toEqual(opts.map((o) => soloEs(o.explanation)));
+  });
+
+  it('I78 · una fila nueva conserva los dos idiomas', () => {
+    const d = fresh();
+    const x = getExercise(d, seed(d, 1)[0] as string)!;
+    const completos = (t: Texto): boolean => t.es.trim().length > 0 && t.en.trim().length > 0;
+    expect(completos(x.prompt)).toBe(true);
+    expect((x.derivation as Der).reasons.every((r) => completos(r.text))).toBe(true);
   });
 });

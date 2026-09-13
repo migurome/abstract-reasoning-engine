@@ -8,6 +8,7 @@
  * reescribir este fichero, no la aplicación.
  */
 
+import type { LocalizedText } from '@are/engine';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -28,7 +29,7 @@ export interface StoredExercise {
   board: unknown;
   visualRows: unknown;
   unknownIndex: number;
-  prompt: string;
+  prompt: LocalizedText;
   options: unknown;
   keyIndex: number;
   derivation: unknown;
@@ -87,7 +88,7 @@ export interface SaveExerciseInput {
   board: unknown;
   visualRows: unknown;
   unknownIndex: number;
-  prompt: string;
+  prompt: LocalizedText;
   options: unknown;
   keyIndex: number;
   derivation: unknown;
@@ -105,6 +106,27 @@ export interface SaveExerciseInput {
   /** Vector de características del ADN (doc 08.4 fase D). Ver el DDL. */
   features?: readonly number[];
   rules: { bindingIdx: number; ruleId: string; channel: string; axis: string; params: unknown; eliminates: number[] }[];
+}
+
+/**
+ * Enunciado de una fila, tolerando las filas ANTERIORES al bilingüe.
+ *
+ * Una fila vieja guarda el enunciado como texto plano en español. Traducirla
+ * aquí es imposible y copiar el español en el hueco del inglés sería peor que
+ * dejarlo vacío: el exportador comprueba que los dos idiomas tengan texto y una
+ * copia silenciosa pasaría esa comprobación enseñando español a quien practica
+ * en inglés. Se deja el hueco vacío, que es lo que de verdad hay, y quien lo
+ * consuma decide — el exportador, por ejemplo, se niega a exportarla.
+ */
+function readPrompt(raw: unknown): LocalizedText {
+  const s = String(raw ?? '');
+  if (!s.startsWith('{')) return { es: s, en: '' };
+  try {
+    const parsed = JSON.parse(s) as Partial<LocalizedText>;
+    return { es: String(parsed.es ?? ''), en: String(parsed.en ?? '') };
+  } catch {
+    return { es: s, en: '' };
+  }
 }
 
 export function saveExercise(d: DatabaseSync, x: SaveExerciseInput): void {
@@ -126,7 +148,7 @@ export function saveExercise(d: DatabaseSync, x: SaveExerciseInput): void {
     x.id, x.seed, x.engineVersion, x.familyId,
     JSON.stringify(x.config), JSON.stringify(x.program),
     JSON.stringify(x.board),
-    JSON.stringify(x.visualRows), x.unknownIndex, x.prompt,
+    JSON.stringify(x.visualRows), x.unknownIndex, JSON.stringify(x.prompt),
     JSON.stringify(x.options),
     x.keyIndex, JSON.stringify(x.derivation), x.contentHash,
     x.qualityScore, x.ambiguityScore, x.difficultyPrior, x.ruleSignature,
@@ -145,6 +167,38 @@ export function saveExercise(d: DatabaseSync, x: SaveExerciseInput): void {
   }
 }
 
+/**
+ * Textos de opciones y derivación de las filas ANTERIORES al bilingüe.
+ *
+ * Mismo criterio que `readPrompt`: la fila vieja trae una cadena en español y se
+ * lee como `{ es, en: '' }`. Sin esto la web —que ahora lee `texto.es`— habría
+ * pintado en blanco las explicaciones de toda la base existente, porque sobre una
+ * cadena `.es` es `undefined`. Ningún tipo lo habría avisado: estas dos columnas
+ * se leen como `unknown` y cada consumidor las convierte a su forma.
+ */
+function legacyText(v: unknown): unknown {
+  return typeof v === 'string' ? { es: v, en: '' } : v;
+}
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+function readOptions(raw: unknown): unknown {
+  if (!Array.isArray(raw)) return raw;
+  return raw.map((o) => (isRecord(o) && 'explanation' in o
+    ? { ...o, explanation: legacyText(o['explanation']) }
+    : o));
+}
+
+function readDerivation(raw: unknown): unknown {
+  if (!isRecord(raw)) return raw;
+  const texts = (xs: unknown): unknown => (Array.isArray(xs)
+    ? xs.map((x) => (isRecord(x) ? { ...x, text: legacyText(x['text']) } : x))
+    : xs);
+  return { ...raw, reasons: texts(raw['reasons']), whyNot: texts(raw['whyNot']) };
+}
+
 function rowToExercise(r: Record<string, unknown>): StoredExercise {
   return {
     id: r['id'] as string,
@@ -156,10 +210,10 @@ function rowToExercise(r: Record<string, unknown>): StoredExercise {
     board: JSON.parse(r['board'] as string),
     visualRows: JSON.parse(r['visual_rows'] as string),
     unknownIndex: Number(r['unknown_index']),
-    prompt: r['prompt'] as string,
-    options: JSON.parse(r['options'] as string),
+    prompt: readPrompt(r['prompt']),
+    options: readOptions(JSON.parse(r['options'] as string)),
     keyIndex: Number(r['key_index']),
-    derivation: JSON.parse(r['derivation'] as string),
+    derivation: readDerivation(JSON.parse(r['derivation'] as string)),
     contentHash: r['content_hash'] as string,
     qualityScore: Number(r['quality_score']),
     ambiguityScore: Number(r['ambiguity_score']),

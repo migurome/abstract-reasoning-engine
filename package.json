@@ -7,10 +7,10 @@
     "apps/*"
   ],
   "scripts": {
-    "test": "vitest run --root packages/engine && vitest run --root packages/psych && vitest run --root packages/persistence && vitest run apps/web/lib",
+    "test": "vitest run --root packages/engine && vitest run --root packages/psych && vitest run --root packages/persistence && vitest run apps/web/lib && vitest run --root packages/cli",
     "test:engine": "vitest run --root packages/engine",
     "test:watch": "vitest --root packages/engine",
-    "typecheck": "tsc -p packages/engine --noEmit && tsc -p packages/psych --noEmit && tsc -p packages/persistence --noEmit && tsc -p apps/web --noEmit",
+    "typecheck": "tsc -p packages/engine --noEmit && tsc -p packages/psych --noEmit && tsc -p packages/persistence --noEmit && tsc -p apps/web --noEmit && tsc -p packages/cli --noEmit",
     "demo": "vitest run --config vitest.scripts.config.ts scripts/demo.test.ts",
     "calib": "vitest run --config vitest.scripts.config.ts scripts/calib.test.ts",
     "dev": "next dev apps/web",
@@ -20,7 +20,9 @@
     "irt": "vitest run --config vitest.scripts.config.ts scripts/irt.test.ts",
     "cohorte": "vitest run --config vitest.scripts.config.ts scripts/cohorte.test.ts",
     "cobertura": "vitest run --config vitest.scripts.config.ts scripts/cobertura.test.ts",
-    "test:persistence": "vitest run --root packages/persistence"
+    "test:persistence": "vitest run --root packages/persistence",
+    "are": "vite-node packages/cli/src/main.ts",
+    "test:cli": "vitest run --root packages/cli"
   },
   "devDependencies": {
     "@types/node": "^22.20.2",

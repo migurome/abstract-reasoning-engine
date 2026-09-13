@@ -39,6 +39,8 @@
 
 import { getChannel, sceneCount, type ItemChannel } from '../core/channels.js';
 import { GLYPH_ALPHABET } from '../core/lattices.js';
+import { localized, type LocalizedText } from '../core/i18n.js';
+import { glyphText } from './types.js';
 import { occupiedSlots, slotCount, type Scene } from '../core/scene.js';
 
 /**
@@ -56,7 +58,7 @@ export interface CellFeature {
   /** Valor del rasgo en esta celda, o `null` si el rasgo no está definido aquí. */
   of(scene: Scene): number | null;
   /** Cómo se dice. Es la derivación que verá el usuario. */
-  text(value: number): string;
+  text(value: number): LocalizedText;
 }
 
 /** Valor compartido de un canal dentro de la celda, o `null` si no lo comparten. */
@@ -72,8 +74,16 @@ function shared(scene: Scene, ch: ItemChannel): number | null {
   return v;
 }
 
-const TONE_TEXT = ['blancos', 'grises', 'negros'];
-const SIZE_TEXT = ['diminutos', 'muy pequeños', 'pequeños', 'medianos', 'grandes', 'enormes'];
+// El sujeto de estas frases es «las figuras», en femenino. La lista estaba en
+// masculino y la derivación salía diciendo «todas las figuras son blancos».
+const TONE_TEXT: readonly LocalizedText[] = [
+  { es: 'blancas', en: 'white' }, { es: 'grises', en: 'grey' }, { es: 'negras', en: 'black' },
+];
+const SIZE_TEXT: readonly LocalizedText[] = [
+  { es: 'diminutas', en: 'tiny' }, { es: 'muy pequeñas', en: 'very small' },
+  { es: 'pequeñas', en: 'small' }, { es: 'medianas', en: 'medium-sized' },
+  { es: 'grandes', en: 'large' }, { es: 'enormes', en: 'huge' },
+];
 
 /**
  * ¿Es simétrico el conjunto de posiciones ocupadas respecto al eje vertical?
@@ -111,52 +121,68 @@ export const CELL_FEATURES: readonly CellFeature[] = [
       return s.items.every((it) => it.glyph.kind === k)
         ? GLYPH_ALPHABET.indexOf(k as never) : null;
     },
-    text: (v) => `todas las figuras son «${GLYPH_ALPHABET[v] ?? v}»`,
+    text: (v) => localized((t, L) => {
+      const g = glyphText(String(GLYPH_ALPHABET[v] ?? v), L);
+      return t(`todas las figuras son de tipo «${g}»`, `every figure is a «${g}»`);
+    }),
   },
   {
     id: 'lados', cost: 1,
     of: (s) => shared(s, 'sides'),
-    text: (v) => `todas las figuras tienen ${v + 3} lados`,
+    text: (v) => localized((t) => t(`todas las figuras tienen ${v + 3} lados`,
+                                    `every figure has ${v + 3} sides`)),
   },
   {
     id: 'tono', cost: 1,
     of: (s) => shared(s, 'tone'),
-    text: (v) => `todas las figuras son ${TONE_TEXT[v] ?? v}`,
+    text: (v) => localized((t, L) => {
+      const n = TONE_TEXT[v]?.[L] ?? String(v);
+      return t(`todas las figuras son ${n}`, `every figure is ${n}`);
+    }),
   },
   {
     id: 'relleno', cost: 1,
     of: (s) => shared(s, 'fill'),
-    text: (v) => `todas las figuras tienen el mismo relleno (${v})`,
+    text: (v) => localized((t) => t(`todas las figuras tienen el mismo relleno (${v})`,
+                                    `every figure has the same fill (${v})`)),
   },
   {
     id: 'tamaño', cost: 1,
     of: (s) => shared(s, 'size'),
-    text: (v) => `todas las figuras son ${SIZE_TEXT[v] ?? v}`,
+    text: (v) => localized((t, L) => {
+      const n = SIZE_TEXT[v]?.[L] ?? String(v);
+      return t(`todas las figuras son ${n}`, `every figure is ${n}`);
+    }),
   },
   {
     id: 'n_elementos', cost: 1,
     of: (s) => sceneCount(s),
-    text: (v) => `hay ${v} ${v === 1 ? 'figura' : 'figuras'}`,
+    text: (v) => localized((t) => t(`hay ${v} ${v === 1 ? 'figura' : 'figuras'}`,
+                                    `there ${v === 1 ? 'is' : 'are'} ${v} ${v === 1 ? 'figure' : 'figures'}`)),
   },
   {
     id: 'variedad_formas', cost: 2,
     of: (s) => (s.items.length === 0 ? null : new Set(s.items.map((i) => i.glyph.kind)).size),
-    text: (v) => `hay ${v} ${v === 1 ? 'forma distinta' : 'formas distintas'}`,
+    text: (v) => localized((t) => t(`hay ${v} ${v === 1 ? 'forma distinta' : 'formas distintas'}`,
+                                    `there ${v === 1 ? 'is' : 'are'} ${v} distinct shape${v === 1 ? '' : 's'}`)),
   },
   {
     id: 'slots_ocupados', cost: 2,
     of: (s) => (s.items.length === 0 ? null : occupiedSlots(s).size),
-    text: (v) => `se ocupan ${v} posiciones`,
+    text: (v) => localized((t) => t(`se ocupan ${v} posiciones`,
+                                    `${v} positions are occupied`)),
   },
   {
     id: 'paridad', cost: 3,
     of: (s) => sceneCount(s) % 2,
-    text: (v) => `el número de figuras es ${v === 0 ? 'par' : 'impar'}`,
+    text: (v) => localized((t) => t(`el número de figuras es ${v === 0 ? 'par' : 'impar'}`,
+                                    `the number of figures is ${v === 0 ? 'even' : 'odd'}`)),
   },
   {
     id: 'simetria', cost: 3,
     of: isMirrorSymmetric,
-    text: (v) => (v === 1 ? 'la disposición es simétrica' : 'la disposición no es simétrica'),
+    text: (v) => localized((t) => t(v === 1 ? 'la disposición es simétrica' : 'la disposición no es simétrica',
+                                    v === 1 ? 'the arrangement is symmetrical' : 'the arrangement is not symmetrical')),
   },
 ];
 
@@ -166,7 +192,7 @@ export interface IntruderReading {
   readonly feature: string;
   readonly cost: number;
   /** Lo que comparten las otras cuatro, ya redactado. */
-  readonly text: string;
+  readonly text: LocalizedText;
 }
 
 /**

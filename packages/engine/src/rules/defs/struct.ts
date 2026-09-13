@@ -19,6 +19,7 @@ import { makeItem, occupiedSlots, slotCount } from '../../core/scene.js';
 import type { Item, Scene } from '../../core/scene.js';
 import type { Binding, Ctx, Params, RuleOperator } from '../types.js';
 import { selectorText, sentence } from '../types.js';
+import { localized } from '../../core/i18n.js';
 import { PROGRESSION } from './arith.js';
 
 /** Huecos libres del layout, en orden determinista. */
@@ -85,7 +86,13 @@ export const COUNT_DELTA: RuleOperator = {
   describe(params, _channel, selector) {
     const d = typeof params['delta'] === 'number' ? params['delta'] : 0;
     const n = Math.abs(d);
-    const verb = d > 0 ? 'aparece' : 'desaparece';
-    return sentence(`en cada casilla ${verb}${n > 1 ? 'n' : ''} ${n} elemento${n > 1 ? 's' : ''} (${selectorText(selector)}).`);
+    return localized((t, L) => {
+      const verb = t(`${d > 0 ? 'aparece' : 'desaparece'}${n > 1 ? 'n' : ''}`,
+                     d > 0 ? (n > 1 ? 'appear' : 'appears') : (n > 1 ? 'disappear' : 'disappears'));
+      const noun = t(`elemento${n > 1 ? 's' : ''}`, `element${n > 1 ? 's' : ''}`);
+      return sentence(L === 'es'
+        ? `en cada casilla ${verb} ${n} ${noun} (${selectorText(selector, L)}).`
+        : `in each cell ${n} ${noun} ${verb} (${selectorText(selector, L)}).`);
+    });
   },
 };

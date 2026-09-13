@@ -25,9 +25,15 @@ que la respuesta marcada es correcta y de que ninguna otra lo es.
 | — | Hash de contenido de 64 bits con deduplicación real; saneado de la entrada del cliente | ✅ |
 | 9 | Operadores aritméticos (`+`, `−`) y familia `countgrid` | ✅ |
 | 10 | Búsqueda por iluminación (MAP-Elites) en vez de muestreo con rechazo | ✅ |
-| 8+ | MAP-Elites, IRT 2PL, correspondencia más allá del coste mínimo | pendiente |
+| 11 | Calibración IRT en lote y selección por información de Fisher | ✅ |
+| 12 | Arranque en frío, logit de elección de distractor y diagnóstico | ✅ |
+| 13 | Familias `missing_middle` y `odd_one_out`; `MARKER_OP`, un símbolo que da órdenes | ✅ |
+| 14 | Cobertura del catálogo: las celdas vacías del archivo como diagnóstico | ✅ |
+| — | Auditoría de QA (doc 13): diez hallazgos con la suite en verde | ✅ |
+| 15 | El motor como herramienta: textos bilingües, CLI con salida JSON y banco para la plataforma EPSO (doc 14) | ✅ |
+| — | Correspondencia más allá del coste mínimo | pendiente |
 
-79 tests en verde: propiedades, gauntlet de generación, arquitectura y renderizado —
+178 tests en verde: propiedades, gauntlet de generación, arquitectura, renderizado y contrato del banco —
 estos últimos comparando **imágenes**, no cadenas de SVG.
 
 Calibración medida sobre 400 ejercicios por familia — `r` es la correlación entre la dificultad
@@ -62,9 +68,13 @@ comprobar que las puertas siguen cazándolos. Lo están.
 ```bash
 npm install
 npm run dev                # aplicación web en http://localhost:3000
-npm test                   # motor + psicometría + frontera web (125 tests)
-npm run typecheck          # motor + aplicación web
+npm test                   # motor · psicometría · persistencia · web · cli (178 tests)
+npm run typecheck          # los cinco paquetes
 npm run build              # build de producción
+
+npm run -s are -- manifest # la herramienta: órdenes, opciones y salidas, en JSON
+npm run -s are -- export --out out/epso-bank.json      # banco para la plataforma EPSO
+npm run -s are -- validate out/epso-bank.json --deep   # regenera y compara cada pregunta
 
 npm run demo               # genera out/demo.html: banco estático de las 6 familias,
                            # sembrado por iluminación igual que la aplicación
@@ -86,6 +96,15 @@ La aplicación tiene tres vistas:
 | `/studio` | Laboratorio: fija una seed y ve el ejercicio, su validación completa y, si se rechaza, el motivo. **Genera en el navegador**, con el mismo motor que el servidor. |
 
 La base de datos se crea sola en `data/are.db` y el banco se siembra en el primer arranque.
+
+## Como herramienta
+
+Este motor alimenta la plataforma de preparación EPSO. Otro agente puede usarlo sin leer el
+código: `npm run -s are -- manifest` describe en JSON cada orden, sus opciones, su salida y sus
+códigos de salida. El banco que exporta cumple un contrato congelado
+(`packages/cli/src/contract.ts`), y `validate --deep` demuestra que cada pregunta es exactamente
+la que genera el motor. La guía para agentes está en `CLAUDE.md`, y el diseño y sus razones en
+`docs/14`.
 
 ## Arquitectura
 
@@ -109,7 +128,8 @@ packages/psych      psicometría, CERO dependencias
               concluir que el modelo no aporta nada sobre la fórmula que ya hay
   choice      logit condicional de elección de error, condicionado a haber fallado
   diagnose    en qué se equivoca un usuario más de lo que su habilidad predice
-packages/render     escena -> SVG (única capa con coma flotante)
+packages/render     escena -> SVG y tableros por filas (única capa con coma flotante)
+packages/cli        la herramienta: contrato del banco EPSO, export, validación, manifiesto
 ```
 
 ## Las tres ideas que sostienen el diseño
@@ -159,4 +179,5 @@ escala de MDL, que es lo que hace que la comprobación de unicidad siga signific
 `02` modelo de figura · `03` lenguaje de reglas y catálogo · `04` familias ·
 `05` generación y seeds · `06` solver y validación · `07` distractores ·
 `08` calidad y dificultad · `09` modelo de datos · `10` dónde tiene sentido la IA ·
-`11` estrategia de tests · `12` MVP y hoja de ruta.
+`11` estrategia de tests · `12` MVP y hoja de ruta · `13` plan de QA y auditoría ·
+`14` el motor como herramienta y el banco para la plataforma EPSO.

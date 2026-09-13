@@ -2,9 +2,9 @@
   "name": "@are/render",
   "version": "0.1.0",
   "type": "module",
-  "main": "./src/svg.ts",
+  "main": "./src/index.ts",
   "exports": {
-    ".": "./src/svg.ts"
+    ".": "./src/index.ts"
   },
   "dependencies": {
     "@are/engine": "*"

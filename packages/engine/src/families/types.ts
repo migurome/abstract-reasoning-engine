@@ -22,6 +22,7 @@
 
 import type { Result } from '../core/result.js';
 import type { Scene } from '../core/scene.js';
+import type { LocalizedText } from '../core/i18n.js';
 import type { Axis, RuleProgram } from '../rules/types.js';
 import type { TernaryOperatorId } from '../rules/ternary.js';
 import type { Rng } from '../core/rng.js';
@@ -40,7 +41,7 @@ export interface TernaryPlan {
 
 export interface Family {
   readonly id: FamilyId;
-  readonly label: string;
+  readonly label: LocalizedText;
   /** Celdas totales, incluida la incógnita. */
   readonly cellCount: number;
   /** Índice de la celda incógnita (siempre la última en las familias actuales). */
@@ -122,7 +123,7 @@ export interface Family {
   /** Disposición visual: filas de índices de celda. */
   visualRows(): readonly (readonly number[])[];
 
-  prompt(): string;
+  prompt(): LocalizedText;
 }
 
 /**

@@ -9,6 +9,7 @@ import { applyBoundary, type Boundary } from '../../core/lattices.js';
 import type { Rng } from '../../core/rng.js';
 import type { Params, Perturbation, RuleOperator, Selector } from '../types.js';
 import { agree, channelText, ofSelector, selectorText, sentence } from '../types.js';
+import { localized } from '../../core/i18n.js';
 import type { Channel } from '../../core/channels.js';
 
 /** Valores no nulos de la serie, en orden. */
@@ -77,7 +78,8 @@ export const CONST: RuleOperator = {
   cost() { return 1; },
 
   describe(_p, channel, selector) {
-    return sentence(`${channelText(channel)} ${ofSelector(selector)} no cambia.`);
+    return localized((t, L) =>
+      sentence(`${channelText(channel, L)} ${ofSelector(selector, L)} ${t('no cambia', 'does not change')}.`));
   },
 };
 
@@ -174,15 +176,23 @@ export const PROGRESSION: RuleOperator = {
 
   describe(params, channel, selector) {
     const d = num(params, 'delta');
-    const dir = d > 0 ? 'aumenta' : 'disminuye';
     const mag = Math.abs(d);
-    if (channel === 'rot') {
-      return sentence(`${selectorText(selector)} ${agree(selector, 'gira', 'giran')} ${mag * 15}° en sentido ${d > 0 ? 'horario' : 'antihorario'} en cada paso.`);
-    }
-    if (channel === 'slot') {
-      return sentence(`${selectorText(selector)} ${agree(selector, 'avanza', 'avanzan')} ${mag} ${mag === 1 ? 'posición' : 'posiciones'} ${d > 0 ? 'en sentido horario' : 'en sentido antihorario'} en cada paso.`);
-    }
-    return sentence(`${channelText(channel)} ${ofSelector(selector)} ${dir} ${mag} paso${mag > 1 ? 's' : ''} en cada casilla.`);
+    return localized((t, L) => {
+      const sense = t(d > 0 ? 'en sentido horario' : 'en sentido antihorario', d > 0 ? 'clockwise' : 'anticlockwise');
+      if (channel === 'rot') {
+        return sentence(`${selectorText(selector, L)} ${agree(selector, t('gira', 'rotates'), t('giran', 'rotate'))}`
+          + ` ${mag * 15}° ${sense} ${t('en cada paso', 'at each step')}.`);
+      }
+      if (channel === 'slot') {
+        const unit = t(mag === 1 ? 'posición' : 'posiciones', mag === 1 ? 'position' : 'positions');
+        return sentence(`${selectorText(selector, L)} ${agree(selector, t('avanza', 'advances'), t('avanzan', 'advance'))}`
+          + ` ${mag} ${unit} ${sense} ${t('en cada paso', 'at each step')}.`);
+      }
+      const dir = t(d > 0 ? 'aumenta' : 'disminuye', d > 0 ? 'increases by' : 'decreases by');
+      const step = t(`paso${mag > 1 ? 's' : ''}`, `step${mag > 1 ? 's' : ''}`);
+      return sentence(`${channelText(channel, L)} ${ofSelector(selector, L)} ${dir} ${mag} ${step}`
+        + ` ${t('en cada casilla', 'in each cell')}.`);
+    });
   },
 };
 
@@ -272,8 +282,10 @@ export const ACCEL_PROG: RuleOperator = {
   cost() { return 5; },
 
   describe(params, channel, selector) {
-    const accel = num(params, 'accel');
-    return sentence(`${channelText(channel)} ${ofSelector(selector)} cambia cada vez ${Math.abs(accel)} más que en el paso anterior (progresión acelerada).`);
+    const accel = Math.abs(num(params, 'accel'));
+    return localized((t, L) => sentence(`${channelText(channel, L)} ${ofSelector(selector, L)} `
+      + t(`cambia cada vez ${accel} más que en el paso anterior (progresión acelerada).`,
+          `changes ${accel} more each time than in the previous step (accelerating progression).`)));
   },
 };
 
@@ -340,8 +352,10 @@ function cycleOps(id: 'ALTERNATE' | 'CYCLE', periods: readonly number[], base: n
 
     describe(params, channel, selector) {
       const n = list(params, 'values').length;
-      if (n === 2) return sentence(`${channelText(channel)} ${ofSelector(selector)} alterna entre dos valores.`);
-      return sentence(`${channelText(channel)} ${ofSelector(selector)} sigue un ciclo de ${n} valores.`);
+      return localized((t, L) => sentence(`${channelText(channel, L)} ${ofSelector(selector, L)} `
+        + (n === 2
+          ? t('alterna entre dos valores.', 'alternates between two values.')
+          : t(`sigue un ciclo de ${n} valores.`, `follows a cycle of ${n} values.`))));
     },
   };
 }

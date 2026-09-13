@@ -1,4 +1,5 @@
 /** Punto de entrada público del motor. */
+export * from './core/i18n.js';
 export * from './core/rng.js';
 export * from './core/lattices.js';
 export * from './core/scene.js';
@@ -29,4 +30,5 @@ export * from './generate/sampler.js';
 export * from './generate/generator.js';
 export * from './generate/mutate.js';
 export * from './generate/illuminate.js';
+export * from './generate/publish.js';
 export * from './generate/coverage.js';

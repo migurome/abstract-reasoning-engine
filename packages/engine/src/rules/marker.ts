@@ -47,6 +47,7 @@ import { applyBoundary, ROT_DEG } from '../core/lattices.js';
 import type { GlyphKind } from '../core/lattices.js';
 import type { Item, Layout, Scene } from '../core/scene.js';
 import { CHANNEL_NAME } from './types.js';
+import { localized, type LocalizedText, type Pick } from '../core/i18n.js';
 
 /** Coste MDL de la indirección. Lo fija el doc 03 (O16). */
 export const MARKER_COST = 6;
@@ -183,33 +184,53 @@ export function markerHolds(
 }
 
 /** Cómo se NOMBRA el estado de una orden, para poder decir cuál hace qué. */
-function stateName(signal: ItemChannel, value: number): string {
+function stateName(signal: ItemChannel, value: number, t: Pick): string {
   if (signal === 'rot') {
     const deg = ((value * ROT_DEG) % 360 + 360) % 360;
-    const cardinal: Record<number, string> = {
-      0: 'hacia arriba', 90: 'hacia la derecha', 180: 'hacia abajo', 270: 'hacia la izquierda',
+    const cardinal: Record<number, LocalizedText> = {
+      0: { es: 'hacia arriba', en: 'up' },
+      90: { es: 'hacia la derecha', en: 'right' },
+      180: { es: 'hacia abajo', en: 'down' },
+      270: { es: 'hacia la izquierda', en: 'left' },
     };
-    return cardinal[deg] ?? `girado ${deg}°`;
+    const c = cardinal[deg];
+    // Sin cardinal, la frase se construye con preposición —«apunta A 45°»— en vez
+    // de con el participio suelto que había antes («apunta girado 45°»).
+    return c !== undefined ? t(c.es, c.en) : t(`a ${deg}°`, `at ${deg}°`);
   }
-  if (signal === 'tone') return `${TONE_NAME[value] ?? String(value)}`;
-  if (signal === 'fill') return `${FILL_NAME[value] ?? String(value)}`;
-  return `en el estado ${value}`;
+  if (signal === 'tone') return named(TONE_NAME, value, t);
+  if (signal === 'fill') return named(FILL_NAME, value, t);
+  return t(`en el estado ${value}`, `in state ${value}`);
 }
 
-const TONE_NAME: Record<number, string> = { 0: 'blanco', 1: 'gris', 2: 'negro' };
-const FILL_NAME: Record<number, string> = {
-  0: 'sin relleno', 1: 'apenas relleno', 2: 'medio relleno', 3: 'muy relleno', 4: 'sólido',
+function named(table: Record<number, LocalizedText>, value: number, t: Pick): string {
+  const x = table[value];
+  return x === undefined ? String(value) : t(x.es, x.en);
+}
+
+const TONE_NAME: Record<number, LocalizedText> = {
+  0: { es: 'blanco', en: 'white' },
+  1: { es: 'gris', en: 'grey' },
+  2: { es: 'negro', en: 'black' },
+};
+const FILL_NAME: Record<number, LocalizedText> = {
+  0: { es: 'sin relleno', en: 'unfilled' },
+  1: { es: 'apenas relleno', en: 'barely filled' },
+  2: { es: 'medio relleno', en: 'half filled' },
+  3: { es: 'muy relleno', en: 'mostly filled' },
+  4: { es: 'sólido', en: 'solid' },
 };
 
 /** Qué le hace al resto un paso concreto, dicho en las unidades del canal. */
-function effectName(target: ItemChannel, step: number): string {
-  if (step === 0) return 'no cambia';
+function effectName(target: ItemChannel, step: number, t: Pick): string {
+  if (step === 0) return t('no cambia', 'does not change');
   if (target === 'rot') {
-    return `gira ${Math.abs(step) * ROT_DEG}° en sentido ${step > 0 ? 'horario' : 'antihorario'}`;
+    return t(`gira ${Math.abs(step) * ROT_DEG}° en sentido ${step > 0 ? 'horario' : 'antihorario'}`,
+             `rotates ${Math.abs(step) * ROT_DEG}° ${step > 0 ? 'clockwise' : 'anticlockwise'}`);
   }
   const mag = Math.abs(step);
-  const paso = mag === 1 ? 'un paso' : `${mag} pasos`;
-  return `${step > 0 ? 'sube' : 'baja'} ${paso}`;
+  return t(`${step > 0 ? 'sube' : 'baja'} ${mag === 1 ? 'un paso' : `${mag} pasos`}`,
+           `${step > 0 ? 'goes up' : 'goes down'} ${mag === 1 ? 'one step' : `${mag} steps`}`);
 }
 
 /**
@@ -220,19 +241,25 @@ function effectName(target: ItemChannel, step: number): string {
  * ejercicio: quien lo lea sabe que hay dos efectos y no cuál corresponde a cada
  * símbolo, que es justamente la indirección que el ítem mide.
  */
-export function describeMarker(b: MarkerBinding): string {
-  const destino = CHANNEL_NAME[b.target] ?? b.target;
-  const órdenes = b.states.map((v, k) =>
-    `si apunta ${stateName(b.signal, v)}, ${effectName(b.target, b.steps[k] ?? 0)}`);
-  const señalado = b.signal === 'rot' ? 'hacia dónde apunta el símbolo' : `${CHANNEL_NAME[b.signal] ?? b.signal} del símbolo`;
+export function describeMarker(b: MarkerBinding): LocalizedText {
+  return localized((t, L) => {
+    const destino = CHANNEL_NAME[b.target]?.[L] ?? b.target;
+    const canal = CHANNEL_NAME[b.signal]?.[L] ?? b.signal;
+    const señalado = b.signal === 'rot'
+      ? t('hacia dónde apunta el símbolo', 'which way the symbol points')
+      : t(`${canal} del símbolo`, `${canal} of the symbol`);
 
-  const listado = b.signal === 'rot'
-    ? órdenes.join('; ')
-    : b.states.map((v, k) =>
-        `si está ${stateName(b.signal, v)}, ${effectName(b.target, b.steps[k] ?? 0)}`).join('; ');
+    const listado = b.states.map((v, k) => {
+      const estado = stateName(b.signal, v, t);
+      const efecto = effectName(b.target, b.steps[k] ?? 0, t);
+      return b.signal === 'rot'
+        ? t(`si apunta ${estado}, ${efecto}`, `if it points ${estado}, ${efecto}`)
+        : t(`si está ${estado}, ${efecto}`, `if it is ${estado}, ${efecto}`);
+    }).join('; ');
 
-  return `Un símbolo aparte da la orden, y ${destino} del resto obedece: mirando `
-    + `${señalado} — ${listado}.`;
+    return t(`Un símbolo aparte da la orden, y ${destino} del resto obedece: mirando ${señalado} — ${listado}.`,
+             `A separate symbol gives the instruction, and ${destino} of the rest obeys: looking at ${señalado} — ${listado}.`);
+  });
 }
 
 // ─── Inferencia: encontrar la instrucción sin ver el ADN ────────────────────

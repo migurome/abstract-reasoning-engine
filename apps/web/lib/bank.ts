@@ -9,14 +9,14 @@
  * desarrollo.
  */
 
+import type { Locale, LocalizedText } from '@are/engine';
 import 'server-only';
 
 import {
   allFamilies, archiveExercises, DEFAULT_CONFIG, ENGINE_VERSION, illuminate, programSignature,
-  type GenConfig,
+  signatureCap, type GenConfig,
 } from '@are/engine';
-import { renderScene } from '@are/render';
-import { cellSizeFor, renderBoardRows, type CellDTO } from './board.js';
+import { cellSizeFor, renderBoardRows, renderScene, type CellDTO } from '@are/render';
 import {
   countBySignature, countExercises, getDb, getExercise, saveExercise, saveGenerationRun,
   toSaveInput, type StoredExercise,
@@ -54,11 +54,22 @@ export interface RevealDTO {
   expected: number;
 }
 
-type StoredOption = { scene: Scene; isKey: boolean; errorLabel: string | null; explanation: string };
+type StoredOption = { scene: Scene; isKey: boolean; errorLabel: string | null; explanation: LocalizedText };
 type StoredDerivation = {
-  reasons: { text: string; eliminates: number[] }[];
-  whyNot: { option: number; label: string | null; text: string }[];
+  reasons: { text: LocalizedText; eliminates: number[] }[];
+  whyNot: { option: number; label: string | null; text: LocalizedText }[];
 };
+
+/**
+ * Idioma de esta web.
+ *
+ * El motor produce cada texto en español y en inglés porque su consumidor —la
+ * plataforma EPSO— rechaza el contenido incompleto. Esta web es otra cosa: la
+ * herramienta interna con la que se practica, se revisa y se inspecciona, y está
+ * en español entera. Se aplana aquí, en la frontera, para que el cliente siga
+ * recibiendo cadenas y la decisión de qué idioma se enseña viva en UN sitio.
+ */
+const WEB_LOCALE: Locale = 'es';
 
 /**
  * Se pregunta al registro en vez de repetir la lista aquí.
@@ -72,19 +83,9 @@ type StoredDerivation = {
 const FAMILIES: readonly FamilyId[] = allFamilies().map((f) => f.id);
 const LEVELS = [2, 4, 6, 8, 10];
 
-/**
- * Tope de sobreexposición (riesgo R9).
- *
- * Ninguna combinación de operadores debe acaparar el banco de su familia. Medido
- * antes de existir este tope: en `grid3x3` una sola firma cubría el 30 % de los
- * ítems. Un usuario que practique veinte matrices se encontraría la misma lógica
- * en seis, y el banco pasaría a medir memoria de patrones en vez de razonamiento.
- *
- * El tope no se puede aplicar dentro del motor porque depende de lo que YA hay en
- * el banco, que es estado, no una propiedad del ejercicio. Vive aquí, donde se
- * decide qué se publica.
- */
-const MAX_SIGNATURE_SHARE = 0.25;
+// El tope de sobreexposición (riesgo R9) es política compartida con el exportador
+// del banco EPSO y vive en el motor: `signatureCap`. Lo que queda aquí es CONTAR,
+// porque depende de lo que ya hay en la base, que es estado de esta web.
 
 /** Cuántos ítems debería tener cada familia cuando el banco está completo. */
 function targetPerFamily(perCell: number): number {
@@ -107,9 +108,7 @@ export function ensureBank(perCell = 3): { created: number; total: number } {
   const d = getDb();
   const before = countExercises(d);
   const perFamily = targetPerFamily(perCell);
-  // El tope se calcula sobre el objetivo, no sobre lo ya guardado: si no, los
-  // primeros ítems de una familia vacía lo agotarían solos.
-  const capPerSignature = Math.max(2, Math.ceil(perFamily * MAX_SIGNATURE_SHARE));
+  const capPerSignature = signatureCap(perFamily);
 
   for (const family of FAMILIES) {
     // Reposición POR FAMILIA. El guardia global anterior (`total >= objetivo·0,6`)
@@ -164,7 +163,7 @@ export function toPracticeDTO(x: StoredExercise): PracticeDTO {
   return {
     id: x.id,
     family: x.familyId,
-    prompt: x.prompt,
+    prompt: x.prompt[WEB_LOCALE],
     rows: renderBoardRows(cells, rows, x.unknownIndex, cellSizeFor(rows)),
     options: options.map((o) => renderScene(o.scene, { size: 92 })),
     difficulty: x.difficultyPrior,
@@ -180,8 +179,8 @@ export function reveal(id: string, chosenIdx: number, theta: number, expected: n
   return {
     correct: chosenIdx === x.keyIndex,
     keyIndex: x.keyIndex,
-    reasons: der.reasons,
-    whyNot: der.whyNot,
+    reasons: der.reasons.map((r) => ({ text: r.text[WEB_LOCALE], eliminates: r.eliminates })),
+    whyNot: der.whyNot.map((w) => ({ option: w.option, label: w.label, text: w.text[WEB_LOCALE] })),
     theta,
     expected,
   };

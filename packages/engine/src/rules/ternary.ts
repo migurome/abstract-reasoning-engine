@@ -26,6 +26,7 @@
  * de este tipo.
  */
 
+import type { LocalizedText } from '../core/i18n.js';
 import { canonicalKey } from '../core/canonical.js';
 import { sceneFromSlots, slotCount, type Item, type Scene } from '../core/scene.js';
 
@@ -57,7 +58,7 @@ export interface TernaryOperator {
    * primero, y por eso son las más caras de su clase.
    */
   readonly cost: number;
-  readonly text: string;
+  readonly text: LocalizedText;
   /** Celda que la relación exige en tercer lugar. `null` si no es representable. */
   derive(a: Scene, b: Scene): Scene | null;
 }
@@ -75,7 +76,7 @@ export function setsEqual(a: ReadonlySet<number>, b: ReadonlySet<number>): boole
 
 /** Constructor común de los conjuntistas: combinar posiciones y rehacer la celda. */
 function setOp(
-  id: TernaryOperatorId, cost: number, text: string,
+  id: TernaryOperatorId, cost: number, text: LocalizedText,
   combine: (a: Set<number>, b: Set<number>) => Set<number>,
 ): TernaryOperator {
   return {
@@ -91,19 +92,23 @@ function setOp(
 }
 
 const UNION = setOp('SET_UNION', 4,
-  'la tercera casilla reúne todas las posiciones de las dos primeras',
+  { es: 'la tercera casilla reúne todas las posiciones de las dos primeras',
+    en: 'the third cell gathers every position from the first two' },
   (a, b) => new Set([...a, ...b]));
 
 const INTERSECT = setOp('SET_INTERSECT', 5,
-  'la tercera casilla conserva sólo las posiciones que aparecen en las dos primeras',
+  { es: 'la tercera casilla conserva sólo las posiciones que aparecen en las dos primeras',
+    en: 'the third cell keeps only the positions that appear in both of the first two' },
   (a, b) => new Set([...a].filter((v) => b.has(v))));
 
 const XOR = setOp('SET_XOR', 6,
-  'la tercera casilla conserva las posiciones que aparecen en una sola de las dos primeras',
+  { es: 'la tercera casilla conserva las posiciones que aparecen en una sola de las dos primeras',
+    en: 'the third cell keeps the positions that appear in only one of the first two' },
   (a, b) => new Set([...[...a].filter((v) => !b.has(v)), ...[...b].filter((v) => !a.has(v))]));
 
 const DIFF = setOp('SET_DIFF', 7,
-  'la tercera casilla conserva las posiciones de la primera que no están en la segunda',
+  { es: 'la tercera casilla conserva las posiciones de la primera que no están en la segunda',
+    en: 'the third cell keeps the positions of the first that are not in the second' },
   (a, b) => new Set([...a].filter((v) => !b.has(v))));
 
 /**
@@ -118,7 +123,7 @@ const DIFF = setOp('SET_DIFF', 7,
  * entera y el ejercicio vuelve a tener una sola respuesta.
  */
 function countOp(
-  id: TernaryOperatorId, cost: number, text: string,
+  id: TernaryOperatorId, cost: number, text: LocalizedText,
   combine: (a: number, b: number) => number,
 ): TernaryOperator {
   return {
@@ -137,11 +142,13 @@ function countOp(
 }
 
 const ADD = countOp('COMBINE_ADD', 4,
-  'la tercera casilla tiene tantos elementos como las dos primeras juntas',
+  { es: 'la tercera casilla tiene tantos elementos como las dos primeras juntas',
+    en: 'the third cell has as many elements as the first two together' },
   (a, b) => a + b);
 
 const SUB = countOp('COMBINE_SUB', 6,
-  'la tercera casilla tiene los elementos de la primera menos los de la segunda',
+  { es: 'la tercera casilla tiene los elementos de la primera menos los de la segunda',
+    en: 'the third cell has the elements of the first minus those of the second' },
   (a, b) => a - b);
 
 const ALL: readonly TernaryOperator[] = [UNION, INTERSECT, XOR, DIFF, ADD, SUB];

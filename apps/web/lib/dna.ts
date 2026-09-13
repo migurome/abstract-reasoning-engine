@@ -19,7 +19,7 @@
 
 import {
   CELL_FEATURES, describeMarker, getOperator, getTernary, programKindOf,
-  type RuleProgram,
+  type Locale, type RuleProgram,
 } from '@are/engine';
 
 function paramText(p: Record<string, unknown>): string {
@@ -36,18 +36,18 @@ function paramText(p: Record<string, unknown>): string {
  * Una línea por lógica. Siempre al menos una: un ejercicio sin lógicas no existe,
  * así que una lista vacía aquí sería siempre un fallo de esta función.
  */
-export function dnaLines(program: RuleProgram): string[] {
+export function dnaLines(program: RuleProgram, L: Locale = 'es'): string[] {
   switch (programKindOf(program)) {
     case 'ternary': {
       const t = program.ternary!;
-      return [`${t.op} @${t.axis} — ${getTernary(t.op).text}`];
+      return [`${t.op} @${t.axis} — ${getTernary(t.op).text[L]}`];
     }
 
     case 'marker': {
       const m = program.marker!;
       return [
         `MARKER_OP @${m.axis} · señal ${m.signal} → ${m.target}, ${m.states.length} órdenes`,
-        describeMarker(m),
+        describeMarker(m)[L],
       ];
     }
 
@@ -64,7 +64,7 @@ export function dnaLines(program: RuleProgram): string[] {
       return program.bindings.map((b) => {
         const op = getOperator(b.op);
         return `${b.op}(${String(b.channel)}) @${b.axis} ${paramText(b.params as Record<string, unknown>)}`
-          + ` — ${op.describe(b.params, b.channel, b.selector)}`;
+          + ` — ${op.describe(b.params, b.channel, b.selector)[L]}`;
       });
   }
 }

@@ -23,6 +23,7 @@ import type { Exercise } from '../../src/generate/generator.js';
 import { getFamily } from '../../src/families/registry.js';
 import { readIntruders, CELL_FEATURES } from '../../src/rules/invariant.js';
 import { solveIntruder } from '../../src/solve/solver.js';
+import { LOCALES, type LocalizedText } from '../../src/core/i18n.js';
 import { setChannel } from '../../src/core/channels.js';
 import type { Scene } from '../../src/core/scene.js';
 
@@ -121,10 +122,37 @@ describe('el intruso', () => {
 
       expect(declarada, `${e.seed}: el rasgo declarado no separa nada`).toBeDefined();
       expect(declarada?.index, `${e.seed}: el rasgo declarado señala a otra celda`).toBe(e.keyIndex);
-      expect(
-        e.derivation.reasons[0]?.text,
-        `${e.seed}: la derivación no dice lo que el ADN afirma`,
-      ).toContain(declarada?.text ?? '<<nada>>');
+
+      // Se comprueba en LOS DOS idiomas, no en uno. La derivación es la promesa
+      // central del producto, y una traducción que hable de otro rasgo la rompe
+      // igual de bien que un texto en español equivocado — sólo que en silencio,
+      // porque nadie la mira. El bucle es lo que impide que un idioma quede sin
+      // vigilar cuando se añada un tercero.
+      for (const L of LOCALES) {
+        expect(
+          e.derivation.reasons[0]?.text[L],
+          `${e.seed} [${L}]: la derivación no dice lo que el ADN afirma`,
+        ).toContain(declarada?.text[L] ?? '<<nada>>');
+      }
+    }
+  });
+
+  it('I76 · ningún intruso sale con un idioma en blanco', () => {
+    // El consumidor (la plataforma EPSO) rechaza la pregunta entera si falta un
+    // idioma en cualquier campo. Aquí se comprueba sobre el ejercicio COMPLETO:
+    // enunciado, razones, explicación de cada opción y el porqué de cada
+    // descarte. Un `describe` nuevo que se olvide del inglés cae aquí.
+    for (const e of intrusos(10)) {
+      const campos: { at: string; text: LocalizedText }[] = [
+        { at: 'enunciado', text: e.prompt },
+        ...e.derivation.reasons.map((r, i) => ({ at: `razón ${i}`, text: r.text })),
+        ...e.derivation.whyNot.map((w) => ({ at: `descarte ${w.option}`, text: w.text })),
+        ...e.options.map((o, i) => ({ at: `explicación ${i}`, text: o.explanation })),
+      ];
+      const vacíos = campos
+        .filter(({ text }) => text.es.trim().length === 0 || text.en.trim().length === 0)
+        .map(({ at }) => at);
+      expect(vacíos, `${e.seed}: campos sin uno de los dos idiomas`).toEqual([]);
     }
   });
 });

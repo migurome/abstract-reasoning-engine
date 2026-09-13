@@ -33,7 +33,7 @@ export function makeGrid(rows: number, cols: number): Family {
 
   return {
     id,
-    label: `Matriz ${rows}×${cols}`,
+    label: { es: `Matriz ${rows}×${cols}`, en: `${rows}×${cols} matrix` },
     cellCount,
     unknownIndex: cellCount - 1,
     axes: ['row', 'col'],
@@ -80,6 +80,6 @@ export function makeGrid(rows: number, cols: number): Family {
 
     visualRows: () => rowLanes,
 
-    prompt: () => '¿Qué figura completa la matriz?',
+    prompt: () => ({ es: '¿Qué figura completa la matriz?', en: 'Which figure completes the matrix?' }),
   };
 }

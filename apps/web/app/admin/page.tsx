@@ -7,9 +7,9 @@
  */
 
 import { renderScene } from '@are/render';
-import type { RuleProgram, Scene } from '@are/engine';
+import type { LocalizedText, RuleProgram, Scene } from '@are/engine';
 import { getDb, itemStats, listForReview, reviewsFor } from '@are/persistence';
-import { cellSizeFor, renderBoardRows } from '../../lib/board.js';
+import { cellSizeFor, renderBoardRows } from '@are/render';
 import { dnaLines } from '../../lib/dna.js';
 import { ensureBank } from '../../lib/bank.js';
 import ReviewButtons from './ReviewButtons.js';
@@ -20,8 +20,8 @@ const LETTERS = ['A', 'B', 'C', 'D', 'E'];
 
 type StoredOption = { scene: Scene; isKey: boolean; errorLabel: string | null };
 type StoredDerivation = {
-  reasons: { text: string; eliminates: number[] }[];
-  whyNot: { option: number; label: string | null; text: string }[];
+  reasons: { text: LocalizedText; eliminates: number[] }[];
+  whyNot: { option: number; label: string | null; text: LocalizedText }[];
 };
 export default function AdminPage() {
   ensureBank();
@@ -70,7 +70,7 @@ export default function AdminPage() {
               <span className="mono small">{x.seed}</span>
             </div>
 
-            <p className="small" style={{ margin: '0 0 10px' }}>{x.prompt}</p>
+            <p className="small" style={{ margin: '0 0 10px' }}>{x.prompt.es}</p>
 
             <div className="boardRows">
               {renderBoardRows(cells, rows, x.unknownIndex, cellSizeFor(rows, 92)).map((row, r) => (
@@ -111,7 +111,7 @@ export default function AdminPage() {
                 <ul className="clean reasons">
                   {der.reasons.map((r, i) => (
                     <li key={i}>
-                      {r.text}{' '}
+                      {r.text.es}{' '}
                       <em>descarta {r.eliminates.filter((k) => k !== x.keyIndex).map((k) => LETTERS[k]).join(', ') || '—'}</em>
                     </li>
                   ))}

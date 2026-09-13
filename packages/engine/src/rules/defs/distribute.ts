@@ -19,6 +19,7 @@
 
 import type { Params, Perturbation, RuleOperator } from '../types.js';
 import { channelText, ofSelector, sentence } from '../types.js';
+import { localized } from '../../core/i18n.js';
 
 function defined(values: readonly (number | null)[]): number[] {
   return values.filter((v): v is number => v !== null);
@@ -108,6 +109,8 @@ export const DISTRIBUTE: RuleOperator = {
 
   describe(params, channel, selector) {
     const n = list(params, 'values').length;
-    return sentence(`${channelText(channel)} ${ofSelector(selector)} toma ${n} valores distintos, y cada uno aparece exactamente una vez en cada fila y en cada columna.`);
+    return localized((t, L) => sentence(`${channelText(channel, L)} ${ofSelector(selector, L)} `
+      + t(`toma ${n} valores distintos, y cada uno aparece exactamente una vez en cada fila y en cada columna.`,
+          `takes ${n} distinct values, and each appears exactly once in every row and every column.`)));
   },
 };

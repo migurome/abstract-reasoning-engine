@@ -21,6 +21,7 @@
 
 import { fail, ok, type Result } from '../../core/result.js';
 import { makeItem, type Glyph, type Layout, type Scene } from '../../core/scene.js';
+import type { LocalizedText } from '../../core/i18n.js';
 import type { Rng } from '../../core/rng.js';
 import { canonicalKey } from '../../core/canonical.js';
 import { getTernary } from '../../rules/ternary.js';
@@ -40,7 +41,7 @@ const ROW_LANES: readonly (readonly number[])[] = [[0, 1, 2], [3, 4, 5], [6, 7, 
  * divergieran.
  */
 export function makeTernaryGrid(
-  id: FamilyId, label: string, prompt: string, epsilon: number,
+  id: FamilyId, label: LocalizedText, prompt: LocalizedText, epsilon: number,
   plan: (rng: Rng, difficulty: number) => TernaryPlan | null,
 ): Family {
   return {
@@ -102,8 +103,8 @@ export function makeTernaryGrid(
 export function makeCountGrid(): Family {
   return makeTernaryGrid(
     'countgrid',
-    'Matriz aritmética 3×3',
-    '¿Qué figura completa la tercera fila?',
+    { es: 'Matriz aritmética 3×3', en: 'Arithmetic 3×3 matrix' },
+    { es: '¿Qué figura completa la tercera fila?', en: 'Which figure completes the third row?' },
     // Dos filas completas son dos demostraciones independientes, igual que en
     // `setgrid`. Pero aquí el repertorio es menor —dos operadores frente a
     // cuatro— así que hay menos lecturas rivales y el margen puede ser algo más

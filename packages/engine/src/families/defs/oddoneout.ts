@@ -33,7 +33,7 @@ export function makeOddOneOut(): Family {
 
   return {
     id: 'odd_one_out',
-    label: 'El intruso',
+    label: { es: 'El intruso', en: 'The odd one out' },
     cellCount: ODD_CELLS,
     // No hay incógnita. `-1` no es un hueco fuera de rango por descuido: es la
     // forma de decir que esta familia no tapa ninguna casilla, y todo lo que
@@ -65,6 +65,9 @@ export function makeOddOneOut(): Family {
     // Vacío: las celdas son las opciones y no hay nada más que enseñar.
     visualRows: () => [],
 
-    prompt: () => '¿Cuál de las cinco figuras no encaja con las demás?',
+    prompt: () => ({
+      es: '¿Cuál de las cinco figuras no encaja con las demás?',
+      en: 'Which of the five figures does not fit with the others?',
+    }),
   };
 }
