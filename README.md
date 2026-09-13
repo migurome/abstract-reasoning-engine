@@ -33,7 +33,7 @@ que la respuesta marcada es correcta y de que ninguna otra lo es.
 | 15 | El motor como herramienta: textos bilingües, CLI con salida JSON y banco para la plataforma EPSO (doc 14) | ✅ |
 | — | Correspondencia más allá del coste mínimo | pendiente |
 
-178 tests en verde: propiedades, gauntlet de generación, arquitectura, renderizado y contrato del banco —
+182 tests en verde: propiedades, gauntlet de generación, arquitectura, renderizado y contrato del banco —
 estos últimos comparando **imágenes**, no cadenas de SVG.
 
 Calibración medida sobre 400 ejercicios por familia — `r` es la correlación entre la dificultad
@@ -68,7 +68,7 @@ comprobar que las puertas siguen cazándolos. Lo están.
 ```bash
 npm install
 npm run dev                # aplicación web en http://localhost:3000
-npm test                   # motor · psicometría · persistencia · web · cli (178 tests)
+npm test                   # motor · psicometría · persistencia · web · cli (182 tests)
 npm run typecheck          # los cinco paquetes
 npm run build              # build de producción
 

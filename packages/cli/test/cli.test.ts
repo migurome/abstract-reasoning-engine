@@ -155,6 +155,15 @@ describe('la verificación caza la manipulación', () => {
     expect(problems.some((p) => p.includes('la letra B nunca es la correcta'))).toBe(true);
   });
 
+  it('M8 · un SVG que no es XML bien formado no pasa, aunque no tenga nada peligroso', () => {
+    // El defecto que cazó la plataforma: un atributo repetido. El SVG no llevaba
+    // script ni referencias externas, y aun así ningún navegador lo pintaba.
+    const b = first();
+    const q = b.questions[0]!;
+    q.options[1]!.figure = q.options[1]!.figure.replace('<rect ', '<rect fill="#000000" ');
+    expect(validateBank(b).issues.some((i) => i.problem.includes('atributo fill duplicado'))).toBe(true);
+  });
+
   it('M7 · lo que pinta el motor es SVG admisible; lo peligroso, no', () => {
     const figures = bank.questions.flatMap((q) => [
       ...q.options.map((o) => o.figure),

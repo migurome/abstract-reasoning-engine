@@ -10,7 +10,7 @@
  */
 
 import {
-  FILL, SIZE, STROKE, TONE, ROT_DEG, slotCount,
+  FILL, SIZE, STROKE, TONE, ROT_DEG, isFillableKind, slotCount,
   type Glyph, type Item, type Layout, type Scene,
 } from '@are/engine';
 
@@ -158,11 +158,11 @@ function glyphMarkup(glyph: Glyph, x: number, y: number, r: number, attrs: strin
     case 'line':
       return `<line x1="${f(x - r)}" y1="${f(y)}" x2="${f(x + r)}" y2="${f(y)}" ${attrs}/>`;
     case 'arrow':
-      return `<path d="M ${f(x - r)} ${f(y)} L ${f(x + r * 0.5)} ${f(y)} M ${f(x + r * 0.5)} ${f(y - r * 0.4)} L ${f(x + r)} ${f(y)} L ${f(x + r * 0.5)} ${f(y + r * 0.4)}" ${attrs} fill="none"/>`;
+      return `<path d="M ${f(x - r)} ${f(y)} L ${f(x + r * 0.5)} ${f(y)} M ${f(x + r * 0.5)} ${f(y - r * 0.4)} L ${f(x + r)} ${f(y)} L ${f(x + r * 0.5)} ${f(y + r * 0.4)}" ${attrs}/>`;
     case 'cross':
-      return `<path d="M ${f(x - r)} ${f(y)} L ${f(x + r)} ${f(y)} M ${f(x)} ${f(y - r)} L ${f(x)} ${f(y + r)}" ${attrs} fill="none"/>`;
+      return `<path d="M ${f(x - r)} ${f(y)} L ${f(x + r)} ${f(y)} M ${f(x)} ${f(y - r)} L ${f(x)} ${f(y + r)}" ${attrs}/>`;
     case 'arc':
-      return `<path d="M ${f(x - r)} ${f(y)} A ${f(r)} ${f(r)} 0 0 1 ${f(x + r)} ${f(y)}" ${attrs} fill="none"/>`;
+      return `<path d="M ${f(x - r)} ${f(y)} A ${f(r)} ${f(r)} 0 0 1 ${f(x + r)} ${f(y)}" ${attrs}/>`;
   }
 }
 
@@ -176,8 +176,15 @@ function itemMarkup(item: Item, layout: Layout, base: number): string {
   if (deg !== 0) transforms.push(`rotate(${deg.toFixed(1)} ${x.toFixed(2)} ${y.toFixed(2)})`);
   if (item.attrs.flip === 1) transforms.push(`translate(${(2 * x).toFixed(2)} 0) scale(-1 1)`);
 
+  // El relleno se decide AQUÍ y una sola vez, con la misma lista de glifos
+  // rellenables que usa el modelo canónico. Antes `arrow`, `cross` y `arc`
+  // recibían este `fill` y además añadían su propio `fill="none"`: dos atributos
+  // con el mismo nombre, que no es XML. Como imagen, ningún navegador pinta ese
+  // SVG; como HTML (la web interna) gana el PRIMERO, y un arco con relleno salía
+  // relleno, justo lo que el modelo canónico declara invisible.
+  const fill = isFillableKind(item.glyph.kind) ? fillOf(item) : 'none';
   const attrs = [
-    `fill="${fillOf(item)}"`,
+    `fill="${fill}"`,
     `stroke="${INK}"`,
     `stroke-width="${sw}"`,
     'stroke-linecap="round"',

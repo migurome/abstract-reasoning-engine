@@ -14,6 +14,7 @@
 import {
   canonicalJson, ENGINE_VERSION, generateFrom, type GenConfig, type RuleProgram,
 } from '@are/engine';
+import { xmlProblems } from '@are/render';
 
 import { ContractError, toBankQuestion } from './bank.js';
 import {
@@ -46,7 +47,10 @@ function textIssues(v: unknown, where: string): Issue[] {
  */
 export function svgIssues(svg: unknown): string[] {
   if (typeof svg !== 'string') return ['no es una cadena'];
-  const problems: string[] = [];
+  // Lo primero: que sea XML bien formado. Un SVG con un atributo repetido pasaba
+  // todas las demás comprobaciones —y también `--deep`, que regeneraba los mismos
+  // bytes rotos— y ningún navegador lo pintaba como imagen.
+  const problems: string[] = xmlProblems(svg).map((p) => `XML mal formado: ${p}`);
   if (!/^\s*<svg[\s>]/i.test(svg)) problems.push('no empieza por <svg>');
   if (!/<svg\b[^>]*\sviewBox\s*=/i.test(svg)) problems.push('sin viewBox');
   if (/<script\b/i.test(svg)) problems.push('contiene <script>');

@@ -1,6 +1,8 @@
 /** Tests del renderer (doc 11.6, I31-I35). */
 import { describe, expect, it } from 'vitest';
 import { renderScene, renderUnknown } from '../../../render/src/svg.js';
+import { xmlProblems } from '../../../render/src/xml.js';
+import { allFamilies } from '../../src/families/registry.js';
 import { makeItem, slotCount, type Scene } from '../../src/core/scene.js';
 import { GLYPH_ALPHABET, SIZE, STROKE } from '../../src/core/lattices.js';
 import { coverage, inkOf, iou } from './raster.js';
@@ -66,11 +68,81 @@ function outsideViewBox(svg: string): string[] {
 }
 
 describe('renderer SVG', () => {
-  it('I31 · produce SVG bien formado', () => {
-    const svg = renderScene(scene(0));
-    expect(svg.startsWith('<svg')).toBe(true);
-    expect(svg.endsWith('</svg>')).toBe(true);
-    expect((svg.match(/</g) ?? []).length).toBe((svg.match(/>/g) ?? []).length);
+  it('I31 · produce XML bien formado, en TODO el catálogo de glifos y atributos', () => {
+    // La versión anterior contaba «<» y «>»: un atributo repetido no altera esa
+    // cuenta. `arrow`, `cross` y `arc` salían con dos `fill` y 30 de las 790
+    // figuras del primer banco EPSO no se pintaban. Por eso se recorre el
+    // producto entero glifo × relleno × giro × reflexión, no una escena de ejemplo.
+    const bad: string[] = [];
+    for (const kind of GLYPH_ALPHABET) {
+      for (let fill = 0; fill < 5; fill++) {
+        for (const rot of [0, 3, 6]) {
+          for (const flip of [0, 1] as const) {
+            const s: Scene = {
+              layout: { kind: 'ring', n: 8 },
+              items: [makeItem('a', { kind } as Scene['items'][number]['glyph'], 2, { rot, flip, fill, tone: 2, size: 2, stroke: 1 })],
+            };
+            const svg = renderScene(s);
+            const p = xmlProblems(svg);
+            if (p.length > 0) bad.push(`${kind} relleno=${fill} giro=${rot} reflexión=${flip}: ${p[0]}`);
+            expect(svg.startsWith('<svg') && svg.endsWith('</svg>')).toBe(true);
+          }
+        }
+      }
+    }
+    expect(bad).toEqual([]);
+    expect(xmlProblems(renderUnknown())).toEqual([]);
+  });
+
+  it('I31 · y en ejercicios reales de todas las familias', () => {
+    const bad: string[] = [];
+    for (const f of allFamilies()) {
+      for (let i = 0; i < 6; i++) {
+        const r = generate(`xml:${f.id}:${i}`, { ...DEFAULT_CONFIG, family: f.id, targetDifficulty: (i % 10) + 1 });
+        if (!r.ok) continue;
+        for (const cell of [...r.value.cells, ...r.value.options.map((o) => o.scene)]) {
+          const p = xmlProblems(renderScene(cell));
+          if (p.length > 0) bad.push(`${f.id} ${r.value.seed}: ${p[0]}`);
+        }
+      }
+    }
+    expect(bad.slice(0, 5)).toEqual([]);
+  });
+
+  it('un glifo sin relleno visible se pinta sin relleno, también como HTML', () => {
+    // Como HTML gana el PRIMER atributo repetido: con el defecto, un arco con
+    // relleno salía relleno en la web aunque el modelo canónico lo declare
+    // invisible. Lo que se exige ahora es que el único `fill` del trazo sea none.
+    for (const kind of ['line', 'arrow', 'cross', 'arc'] as const) {
+      const s: Scene = {
+        layout: { kind: 'ring', n: 8 },
+        items: [makeItem('a', { kind }, 2, { fill: 4, tone: 2, size: 2 })],
+      };
+      const fills = [...renderScene(s, { showGuides: false, frame: false }).matchAll(/<(?:path|line)\b[^>]*>/g)]
+        .map((m) => [...m[0].matchAll(/\sfill="([^"]*)"/g)].map((x) => x[1]));
+      expect(fills, kind).toEqual([['none']]);
+    }
+  });
+
+  it('el comprobador de XML rechaza lo que rechaza un parser estricto', () => {
+    // Un comprobador escrito a mano que no puede fallar sería el mismo error otra
+    // vez: cada regla se rompe aquí a propósito.
+    expect(xmlProblems('<svg viewBox="0 0 1 1"><g fill="none"><path d="M 0 0"/></g><text>a &amp; b</text></svg>')).toEqual([]);
+    const casos: [string, string][] = [
+      ['<svg><path fill="a" fill="b"/></svg>', 'duplicado'],
+      ['<svg><path d="x"fill="b"/></svg>', 'espacio'],
+      ['<svg><path d=x/></svg>', 'comillas'],
+      ['<svg><g></svg>', 'cierra'],
+      ['<svg><g>', 'sin cerrar'],
+      ['<svg/><svg/>', 'raíz'],
+      ['<svg>a & b</svg>', 'entidad'],
+      ['<svg><path d="<"/></svg>', '«<»'],
+      ['<svg attr/>', 'valor'],
+      ['texto<svg/>', 'fuera'],
+      ['<!DOCTYPE svg><svg/>', 'no abre'],
+      ['', 'raíz'],
+    ];
+    for (const [xml, esperado] of casos) expect(xmlProblems(xml).join(' | '), xml).toContain(esperado);
   });
 
   it('I35 · nunca emite NaN ni Infinity', () => {

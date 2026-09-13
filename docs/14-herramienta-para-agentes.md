@@ -85,7 +85,7 @@ importa nada, para que EPSO pueda copiarlo sin depender del motor. Las reglas co
 
 `validate` comprueba lo mismo que EPSO al importar, para que nada que pase aquí se rechace allí:
 
-- forma;
+- forma, y que cada SVG sea XML bien formado;
 - textos no vacíos;
 - una sola correcta;
 - reparto de letras;
@@ -190,6 +190,7 @@ Las bandas se inclinan hacia lo difícil (39 de 80). Una parte es estructural: `
 | El Laboratorio pintaba en el HTML del servidor el tiempo medido en Node | Error de hidratación, y además falso: la frase prometía el tiempo del navegador. |
 | El pintado de tableros vivía en la web | El exportador no puede depender de Next. Pasa a `@are/render`, con una sola copia. |
 | El tope de firma (R9) era una constante de la web | Pasa al motor (`signatureCap`), que lo comparten web y exportador. |
+| **Lo cazó EPSO, no esta fase:** `arrow`, `cross` y `arc` salían con dos atributos `fill` | 30 de las 790 figuras del banco de `0bb87a4` no eran XML y ningún navegador las pintaba como imagen. Pasó todo: I31 contaba `<` y `>`, `validate` no parseaba y `--deep` regeneraba los mismos bytes rotos. Como HTML gana el primer atributo, así que en la web interna un arco con relleno salía relleno, contra lo que dice el modelo canónico. El renderizador decide ahora el relleno una sola vez con `isFillableKind`. `validate` y los tests exigen XML bien formado sobre todo el catálogo de glifos y atributos. El comprobador, sin dependencias, se contrastó con el parser estricto de .NET: coinciden en 1.430 de 1.430 documentos, incluidos 20 tipos de mutación. |
 
 ## 14.10 Fuera de esta fase
 
