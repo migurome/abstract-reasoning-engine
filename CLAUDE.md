@@ -4,7 +4,7 @@ Guía para cualquier agente que trabaje **en** este repositorio o lo use **como 
 
 Motor procedimental de ejercicios de razonamiento abstracto (formato EPSO) con validación formal
 de respuesta única. Existe para servir a la plataforma de preparación EPSO
-(`C:\Users\migur\Desktop\EPSO_Test`), que consume el banco que exporta la CLI de este repositorio.
+(`C:\Users\migur\Desktop\Proyectos\EPSO_Test`), que consume el banco que exporta la CLI de este repositorio.
 
 Prioridad del proyecto, tal como se fijó al empezar: **corrección lógica, reproducibilidad,
 extensibilidad y calidad de los ejercicios** por encima de usar IA por el mero hecho de usarla.
